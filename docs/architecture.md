@@ -1,10 +1,12 @@
 # NavRef Software Architecture
 
-Status: accepted initial architecture (v0.2)
+Status: accepted initial architecture (v0.3)
 
 ## Purpose
 
 NavRef is an offline GNSS/INS reference navigation engine, initially targeting raw u-blox ZED-F9K measurements. Its goal is to support reproducible comparison of sequential and batch navigation algorithms and produce independently validated reference trajectories.
+
+The [Mathematical Reference](mathematical-reference.md) is the living source of truth for equations, derivations and mathematical assumptions. Update it alongside algorithm code; keep engineering design documents focused on interfaces and decisions.
 
 ## Design principles
 
@@ -126,4 +128,4 @@ Validation and regression tests are required throughout the phases, not only at 
 
 ## Next design decisions
 
-The [offline data pipeline](data-pipeline.md) is accepted. Next, specify coordinate frames, attitude and error-state conventions, and their mathematical interfaces before implementing navigation algorithms. See [coordinate and attitude conventions draft](navigation-conventions.md).
+The [offline data pipeline](data-pipeline.md) and [coordinate and attitude conventions](navigation-conventions.md) are accepted. Next, review the [GNSS observation and signal conventions](gnss-conventions.md).
