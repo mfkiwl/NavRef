@@ -1,0 +1,66 @@
+# NavRef
+
+**An offline GNSS/INS fusion and smoothing engine for high-precision reference navigation.**
+
+NavRef aims to generate ground-truth-grade reference trajectories from native GNSS and inertial measurements recorded by the u-blox ZED-F9K module, using off-receiver tightly coupled sensor fusion, carrier-phase positioning, and offline smoothing.
+
+The project is at an early design stage. Reference trajectory accuracy must be validated against an independent reference system before the results can be treated as ground truth.
+
+## Programming language and tooling
+
+- Core algorithms: C++17 and Eigen.
+- Analysis tools and scripts: Python.
+- Build: CMake and CMakePresets. Pin dependency versions through FetchContent to ensure consistent dependencies on WSL and macOS. Common dependencies include Eigen, fmt, CLI11, yaml-cpp, and GoogleTest.
+- Math:
+  - Eigen 3.4: use fixed-size matrices for the 15–21 dimensional INS error-state blocks and dynamic matrices for blocks whose size varies with satellite count or ambiguity states.
+  - Attitude representation and error: SO(3), using either an in-house implementation or Sophus.
+  - Integer ambiguity resolution: refer to the mLAMBDA implementation in RTKLIB.
+  - Ceres Solver or GTSAM: candidates for batch smoothing and factor graph optimization.
+- Python: NumPy, SciPy, and Matplotlib for validation, visualization, and comparison against reference solutions.
+- CI: GitHub Actions. Target Ubuntu 24.04 and macOS 14 (Apple Silicon) for compilation and testing.
+
+## Data flow
+
+```text
+UBX (GNSS + IMU) + RINEX navigation (ephemerides)
+    |
+Parsing, time synchronization, and observation quality control
+    |
+INS mechanization (EKF prediction)
+GNSS observations (EKF measurement update)
+    |
+Forward estimation and ambiguity fixing (when applicable)
+    |
+Offline post-processing and backward smoothing
+    |
+Reference trajectory, quality metrics, and analysis
+```
+
+For differential positioning and RTK, base-station observations or suitable correction data are additional inputs. Factor graph optimization is an alternative offline estimation route, rather than a mandatory stage following backward smoothing.
+
+## Rules
+
+- Use a unified internal time representation: GPST as signed 64-bit integer nanoseconds since the GPS epoch (1980-01-06). Convert to UTC only at external interfaces where required.
+- Implement observation models as pure functions: take the states, observations, and required model context as inputs, and return residuals, Jacobians (H), and observation noise covariance (R). This facilitates unit testing and algorithm replacement.
+- Standardize estimator inputs and outputs across EKF, smoothers, and factor graphs to enable A/B testing, while allowing their internal state representations to differ.
+- Drive experiments through configuration files. Attach the effective configuration and Git revision to each run's output to ensure reproducibility.
+- Exclude large datasets and generated results from Git. Only small, explicitly approved data snippets (a few MB) may be committed.
+- Disable `-march=native` by default to maintain portability.
+- Report solution quality and uncertainty alongside reference trajectories.
+
+## TODO
+
+- [ ] UBX and RINEX navigation parsers; single-point positioning (SPP), compared against UBX-NAV-PVT as an initial sanity check.
+- [ ] Doppler-based velocity estimation.
+- [ ] GNSS/IMU time synchronization and INS mechanization; loosely coupled integration to validate the inertial processing chain.
+- [ ] Tightly coupled GNSS/INS integration.
+- [ ] Differential GNSS and RTK, including carrier-phase ambiguity resolution.
+- [ ] Forward-backward smoothing and reference trajectory generation.
+- [ ] Batch estimation / factor graph optimization.
+- [ ] Independent accuracy and uncertainty validation.
+
+## License
+
+NavRef is licensed under the [BSD 3-Clause License](LICENSE).
+
+Third-party libraries and incorporated source code remain subject to their respective licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details.
