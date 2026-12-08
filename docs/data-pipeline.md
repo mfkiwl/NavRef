@@ -24,11 +24,7 @@ Retain source clock domain, native counter/timestamp, mapped GPST, synchronizati
 
 ### Clock mapping
 
-For source ticks u, use a piecewise affine mapping:
-
-    t_gpst = t_ref + alpha * (u - u_ref)
-
-where alpha has units of time per tick. Use relative arithmetic to avoid precision loss; round once to nanoseconds. Determine offset and scale from valid clock anchors, using robust regression if sufficient independent anchors exist. Split on resets, counter wraps that cannot be unambiguously resolved, or residual discontinuities. A correctly identified counter wrap may be unwrapped within a segment.
+Use a piecewise affine mapping from source ticks to GPST as defined in [Mathematical Reference, Section 1](mathematical-reference.md#1-notation-and-time). The scale has units of time per tick. Use relative arithmetic to avoid precision loss; round once to nanoseconds. Determine offset and scale from valid clock anchors, using robust regression if sufficient independent anchors exist. Split on resets, counter wraps that cannot be unambiguously resolved, or residual discontinuities. A correctly identified counter wrap may be unwrapped within a segment.
 
 Do not infer exact synchronization from message adjacency or host arrival time. Without adequate anchors, mark the mapping unresolved or use explicitly configured approximate alignment with a quality warning. Do not silently accept unsynchronized IMU data. Keep synchronization diagnostics and distinguish calibrated latency from timestamp quantization.
 
