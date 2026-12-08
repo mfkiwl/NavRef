@@ -1,6 +1,6 @@
 # Estimator Interfaces and State Management
 
-Status: draft v0.1 — proposed for review. Names are descriptive working labels, not final identifiers. Mathematical definitions and derivations are maintained in the [Mathematical Reference](mathematical-reference.md), Section 9.
+Status: accepted design v0.1. Names are descriptive working labels, not final identifiers. Mathematical definitions and derivations are maintained in the [Mathematical Reference](mathematical-reference.md), Section 9.
 
 ## 1. Abstraction boundaries
 
