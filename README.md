@@ -59,6 +59,18 @@ For differential positioning and RTK, base-station observations or suitable corr
 - [ ] Batch estimation / factor graph optimization.
 - [ ] Independent accuracy and uncertainty validation.
 
+## Design documentation
+
+- [Software architecture](docs/architecture.md)
+- [Data pipeline and time synchronization](docs/data-pipeline.md)
+- [Navigation conventions](docs/navigation-conventions.md)
+- [GNSS observation conventions](docs/gnss-conventions.md)
+- [Estimator interfaces and state management](docs/estimator-state-management.md)
+- [Configuration and experiment protocol](docs/experiment-protocol.md)
+- [Mathematical reference and derivations](docs/mathematical-reference.md)
+
+Design documents distinguish accepted conventions from proposals. The mathematical reference is maintained alongside algorithm implementations.
+
 ## License
 
 NavRef is licensed under the [BSD 3-Clause License](LICENSE).
