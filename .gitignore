@@ -1,0 +1,56 @@
+# CMake and C++ build artifacts
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+/install/
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+*.dSYM/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Local datasets and generated outputs
+/data/*
+!/data/README.md
+!/data/samples/
+!/data/samples/**
+/datasets/
+/results/
+/outputs/
+/logs/
+*.ubx
+*.rtcm
+*.rtcm3
+*.bag
+*.mcap
+# Explicitly curated small binary fixtures
+!/data/samples/**/*.ubx
+!/data/samples/**/*.rtcm
+!/data/samples/**/*.rtcm3
+
+# Local environment and editor files
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/
+*.swp
