@@ -1,0 +1,90 @@
+# Offline Data Pipeline and Time Synchronization
+
+Status: draft v0.1 — proposed for review
+
+## Overview
+
+Use an offline, indexed dataset with one canonical measurement timeline. Vendor decoders preserve source timestamps and measurement provenance. Clock mapping, measurement alignment and quality checks precede estimator execution. Estimators consume immutable observations, not protocol packets.
+
+## Dataset and modules
+
+- DatasetLoader: parse source files and normalize measurement types and units, retain source identifiers, byte offsets and raw timestamp metadata.
+- TimeSynchronizer: unwrap source counters, establish clock domains, identify discontinuities, and map sensor measurement time to GPST.
+- Dataset: immutable sorted streams of GNSS epochs, IMU samples, navigation data, optional base observations and reference solutions. Use in-memory typed vectors initially; add indexed disk-backed storage only if profiling requires it.
+- Timeline/EventScheduler: traverse valid measurement times, group observations with identical timestamps, and request inertial propagation to each processing epoch.
+- ImuIntervalProvider: return integration segments for arbitrary time boundaries with documented sampling semantics and gap policy.
+- EphemerisStore: select valid ephemerides by satellite, time and issue-of-data; base observation alignment is a distinct operation.
+- FilterHistory: estimator-produced history, separate from the source dataset.
+
+## Time representation
+
+Use a strong GnssTime type backed by signed int64 nanoseconds since the GPS epoch. Compute durations by subtracting integer timestamps before conversion to seconds. Never store absolute GPST as a double in numerical integration. Represent invalid times explicitly.
+
+Retain source clock domain, native counter/timestamp, mapped GPST, synchronization quality, optional uncertainty, source sequence and clock segment. Distinguish physical measurement time from packet reception/output time. Sorting is by mapped measurement time, not file order.
+
+### Clock mapping
+
+For source ticks u, use a piecewise affine mapping:
+
+    t_gpst = t_ref + alpha * (u - u_ref)
+
+where alpha has units of time per tick. Use relative arithmetic to avoid precision loss; round once to nanoseconds. Determine offset and scale from valid clock anchors, using robust regression if sufficient independent anchors exist. Split on resets, counter wraps that cannot be unambiguously resolved, or residual discontinuities. A correctly identified counter wrap may be unwrapped within a segment.
+
+Do not infer exact synchronization from message adjacency or host arrival time. Without adequate anchors, mark the mapping unresolved or use explicitly configured approximate alignment with a quality warning. Do not silently accept unsynchronized IMU data. Keep synchronization diagnostics and distinguish calibrated latency from timestamp quantization.
+
+For F9K, inspect the firmware/protocol-specific definitions of RXM-RAWX, ESF-RAW, ESF-MEAS and applicable timing information. Compare available sensor clock mapping fields and validity flags before choosing a canonical IMU source. Do not assume ESF timestamps are directly GPST or that two ESF streams are independent measurements. Record firmware and receiver configuration. See the [ZED-F9K integration manual](https://content.u-blox.com/sites/default/files/ZED-F9K_Integrationmanual_UBX-20046189.pdf).
+
+## Scheduling
+
+Use deterministic chronological groups, not a separate event for every scalar observation. GNSS measurements at one epoch form a batch; IMU readings form a continuous input stream to the propagation model. At a GNSS epoch t:
+
+1. Propagate the nominal state and covariance from the previous state epoch to t, using the appropriate IMU segments.
+2. Assemble valid GNSS observations and associated ephemeris/base data.
+3. Compute predictions, residuals, Jacobians and covariance.
+4. Apply a measurement update (and optional ambiguity resolution), recording the posterior state and quality.
+5. Emit the configured outputs and filter history.
+
+For equal-time events, define a stable ordering. Propagation to t occurs before measurement updates at t. Correlated observations are processed jointly or with an explicitly equivalent update. A state may also be propagated to IMU or requested output epochs; output cadence is separate from GNSS update cadence. Interpolation of outputs must not masquerade as an independently updated solution.
+
+## IMU interval semantics
+
+Initial ImuSample represents instantaneous angular rate (rad/s) and specific force (m/s^2), both in a documented sensor/body frame. Track whether data are instantaneous, averaged, or integrated increments. Preserve sensor channel timestamps; assemble a complete vector only with a defined synchronization policy. Do not conflate a sample with a delta-angle or delta-velocity.
+
+Use an interval provider over [t_start, t_end], with adjacent propagation intervals sharing endpoints but no duplicated duration. The initial policy for sufficiently dense rate samples is piecewise-linear interpolation of rates at boundaries and midpoint/trapezoidal rate integration. The mechanization owns attitude integration, gravity, Earth rotation and any coning/sculling corrections. The error model must use consistent discretization. For data representing interval averages or integrated increments, use the appropriate interval semantics rather than interpolating as if instantaneous.
+
+If a GNSS epoch lies between IMU samples, split the integration interval at that epoch; consume the remaining portion on the next prediction. Do not snap GNSS time to the nearest IMU sample. Retain the original IMU samples as immutable data.
+
+A split is not an assertion that two subinterval noise contributions are statistically independent; account for the adopted continuous-time noise model and shared discrete samples as appropriate.
+
+Do not extrapolate past valid IMU coverage by default. Detect gaps, duplicates, clipping, nonmonotonic timestamps and missing axes. Gap thresholds are configurable relative to expected sample rate. Mark affected intervals invalid, terminate/reinitialize the segment, or use a separately declared degraded mode.
+
+## Estimator access patterns
+
+- Forward EKF: chronological event groups and IMU intervals, plus optional output epochs.
+- RTS: chronological forward filter history read in reverse, including prior/posterior states, transition/cross-covariance and state identity maps. No second GNSS update in RTS.
+- Bidirectional filter: reverse traversal with explicitly derived backward dynamics and noise; no naive negative-dt reuse or assumption of independent forward/backward estimates.
+- Factor graph: direct indexed access to measurements and IMU intervals between graph nodes, with optional preintegration; no dependency on the forward scheduler.
+
+## Proposed minimal interfaces
+
+    DatasetLoader::load(InputConfig) -> ParsedDataset
+    TimeSynchronizer::align(ParsedDataset, SyncConfig) -> Dataset + SyncReport
+    Timeline::groups(TimeRange) -> chronological measurement groups
+    ImuIntervalProvider::segments(t0, t1) -> segments + quality
+    Estimator::run(Dataset, RunConfig) -> RunResult
+
+The signatures are conceptual, not finalized C++ APIs. Use concrete value types and simple functions before introducing virtual interfaces.
+
+## Validation and acceptance
+
+- Unit test GPS week boundaries, integer time arithmetic, wraparound, resets, duplicate timestamps and deterministic ordering.
+- Synthetic clock mapping with known offset/drift, noise and discontinuities.
+- Test exact and fractional IMU boundaries, missing samples and conservation of integrated duration; compare constant-rate and linear-rate analytical integrals.
+- Test no GNSS update during outage, simultaneous observations, and absence of future measurement leakage into forward estimates (future time anchors used for offline calibration are disclosed separately).
+- Static F9K recording: verify observed sample periods, timestamp monotonicity, channel grouping, mapping residuals and clock resets. Static data alone cannot establish physical GNSS/IMU latency.
+- Dynamic validation: compare independent time-aligned signals or maneuver-correlated GNSS/IMU signals; estimate timing offset only when motion makes it observable, and report uncertainty.
+- Persist synchronization parameters, segment boundaries, gap statistics, rejected samples and mapping quality alongside run metadata.
+
+## Open decisions
+
+The exact F9K firmware and available timing fields must be verified using a representative log. Confirm rate versus averaged measurement semantics, initial interpolation policy, gap thresholds, body-frame definition, and covariance treatment before implementation. Initial design assumes offline processing, not a bounded-latency streaming receiver.
