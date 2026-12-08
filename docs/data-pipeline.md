@@ -1,6 +1,6 @@
 # Offline Data Pipeline and Time Synchronization
 
-Status: draft v0.1 — proposed for review
+Status: accepted design v0.1 — device-specific timing and implementation details remain open
 
 ## Overview
 
