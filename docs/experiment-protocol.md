@@ -1,0 +1,116 @@
+# Configuration and Experiment Protocol
+
+Status: draft v0.1 — proposed for review. All interface names and example keys are provisional until coding conventions are finalized.
+
+## Purpose
+
+Treat every navigation run as an inspectable experiment. Separate configuration, immutable inputs, algorithm execution, outputs and evaluation. Make numerical comparisons reproducible without assuming bitwise equality across platforms.
+
+## 1. Configuration
+
+Use YAML as the human-facing configuration format and typed C++ configuration objects internally. A schema version is mandatory. The loader resolves defaults and explicit overrides, validates types, units, ranges and cross-field constraints, and produces an immutable effective configuration. Unknown keys, incompatible modes, missing required inputs, invalid units and unsupported schema versions fail early with actionable diagnostics. Never silently ignore a typo or silently enable an experimental feature.
+
+Initial configuration sections:
+- input: rover, optional base, ephemerides/corrections, receiver and sensor metadata, time window;
+- synchronization: clock mapping policy, timing anchors, gap policy;
+- gnss: constellations/signals, observation selection, correction and noise models;
+- ins: mounting, lever arm, initialization, noise and mechanization;
+- estimator: algorithm, backend, initial covariance and process model;
+- ambiguity: resolution and validation policy;
+- smoothing: algorithm and history requirements;
+- output: directory, reference point, cadence and requested diagnostic streams;
+- evaluation: optional independent reference, alignment and metric policy.
+
+Use explicit unit suffixes or structured quantities where ambiguity exists. No implicit degree/radian or milliseconds/seconds conversions. Put deterministic algorithm defaults in one authoritative typed configuration definition; effective configuration includes all defaults and overrides. Config file paths resolve relative to that file by default; record resolved input identity. CLI overrides are optional and explicit; precedence is defaults < configuration < CLI overrides. Reject duplicate YAML keys. Do not store credentials in configuration or manifests; redact secrets if future correction services require them.
+
+Example, not a final schema:
+```yaml
+schema_version: 1
+input:
+  rover: ../data/rover.ubx
+  navigation: ../data/brdc.rnx
+gnss:
+  systems: [GPS]
+  signals: [GPS_L1_CA]
+  observations: [pseudorange, doppler]
+  elevation_mask_deg: 10
+estimator:
+  mode: spp
+  backend: wls
+output:
+  directory: ../results/spp_baseline
+  reference_point: antenna
+  diagnostics: [quality, residuals]
+```
+
+## 2. CLI and experiment workflow
+
+Initial commands are conceptual:
+- navref validate --config FILE: validate config and input availability without estimation.
+- navref inspect --config FILE: inspect decoded observation coverage, time alignment, signal counts and data-quality issues.
+- navref solve --config FILE: execute one configured estimation pipeline.
+- navref evaluate --run RUN_DIR --reference REF: evaluate an existing run without altering its estimator outputs.
+
+Python analysis scripts consume versioned output files. Start with a single CLI and individual commands rather than building a workflow engine. Separate input inspection from solution evaluation. A solve may include smoothing when explicitly configured. Default output directories are unique or explicitly specified; refuse accidental overwrite. Use an in-progress directory or run status and mark complete only after required output files are finalized. Failed runs retain diagnostic logs and a failed manifest, not a misleading successful trajectory.
+
+## 3. Input data
+
+Preserve raw UBX, RINEX, base/correction records and independent reference files unchanged. Use an input manifest containing role, format, content hash (SHA-256), size, source/provenance where known, firmware/configuration metadata and coverage. A path is a locator, not a stable dataset identity. For large data initially compute hashes at run preparation; cache only with validation and do not claim identity from path or modification time alone.
+
+Keep large or proprietary datasets outside Git. Only explicitly approved small redistributable fixtures belong in data/samples; synthetic data is preferred for unit tests. Do not commit private coordinates, proprietary receiver logs or third-party data without authorization. Keep dataset descriptors separate from storage paths, and avoid exposing personal absolute paths in shared reports.
+
+## 4. Run directory
+
+```text
+results/<run_id>/
+  config.yaml
+  manifest.json
+  trajectory.csv
+  quality.csv
+  run.log
+  residuals.csv          # optional
+  covariance.csv         # optional, selected blocks
+  filter_history.bin     # optional internal artifact
+  sync_report.json       # when applicable
+  evaluation/            # separate derived outputs
+```
+
+The manifest records schema/software version, Git revision, dirty status, compiler/build options, dependency versions, platform, effective configuration fingerprint, input hashes, algorithm/backend identity, start/end timestamps, random seed if used, thread settings where relevant, output schema versions and completion status. Dirty status alone cannot reproduce uncommitted code: record a source fingerprint or optional clean source snapshot/patch where authorized, or explicitly mark the run as not exactly source-reproducible. Never embed secrets or proprietary source in shared metadata by default. Run ID identifies an execution; a separate experiment fingerprint identifies the canonical configuration, input content and relevant code/build identity. Exclude volatile output path and wall-clock metadata from comparison fingerprints, with the exclusions documented.
+
+## 5. Output schemas
+
+Use CSV for initial human-readable tabular interchange and JSON for structured metadata. UTF-8, locale-independent decimal format, round-trip precision for double values, signed integer timestamps written as exact decimal strings/numbers (CSV parsers must read time columns as int64, not float). Use explicit missing values, validity and status flags. Distinguish invalid from zero. Every output includes schema version in the manifest. Never silently change field semantics.
+
+Trajectory: GPST nanoseconds; reference point; ECEF position/velocity; optional body-to-ECEF Hamilton quaternion (w,x,y,z); uncertainty summary; solution type; validity. Report uncertainty at the actual output reference point using the appropriate covariance transformation. Export local coordinates/UTC/heading only with explicit frame, origin and conventions. SPP has no measured attitude: leave attitude invalid instead of inventing a value. Do not silently label interpolated outputs as independent solutions. Separate float/fixed/smoothed variants by explicit solution stream or identifier.
+
+Quality: timestamp and solution stream; number of used satellites/observations, availability, update status, innovation diagnostics, ambiguity validation/fix status, outage duration and reason flags, as applicable. DOP and conditional covariance are not integrity guarantees.
+
+Residuals: epoch, receiver/satellite/signal/arc or combination identity, observation type, processing stage (prefit/postfit), measured/predicted values, residual units, variance/normalization convention, acceptance and rejection reason. Distinguish component-wise standardization from correlated whitening; whitened rows can mix original observations. Preserve composition/reference provenance. No fabricated diagnostics for unsupported modes.
+
+Covariance: selected state covariance blocks, units, layout and tangent point. Full covariance and filter history use a separately versioned representation, initially an internal artifact. Record endianness, numeric type, layout identity and timestamp; do not serialize raw C++ struct memory as a durable format. Do not require dense history at every IMU sample; choose history cadence consistent with the smoother and record all necessary transitions. Filter history is not a substitute for raw data.
+
+## 6. Evaluation and A/B comparisons
+
+Compare estimates at the same physical reference point, time, coordinate datum and output semantics. Independent truth/reference provenance, uncertainty, time and frame must be documented. Receiver NAV-PVT is a sanity baseline, not independent ground truth.
+
+Choose a common evaluation interval and timestamp alignment policy, including maximum interpolation gap; do not extrapolate or interpolate across invalid intervals. For A/B report paired metrics on common valid epochs and per-run coverage on the full requested interval so that exclusions cannot hide poor availability. Compare error percentiles (horizontal and vertical separately), RMS, bias, availability, fix rate and outage statistics. Define denominator for each metric and use exact sample/time-weighting and quantile convention. For independent reference use position, velocity, and attitude errors where both are valid. Report reference uncertainty separately or account for it in consistency tests. If no independent reference exists, report repeatability, cross-solution differences and model diagnostics, not absolute accuracy.
+
+Use fixed seeds for randomized components. Record ordering/threading/build details. Aim for deterministic replay with the same environment; use numeric tolerances across WSL and macOS, not bitwise equality. A/B comparisons share input hashes and time window; identify intentionally changed config keys, software version and any preprocessing differences. Keep derived evaluations in separate folders with their own configuration and provenance.
+
+## 7. Logging and failures
+
+Use configurable levels (error, warning, info, debug, trace), structured context (run, module, epoch, state/observation identity when relevant), and aggregated rejection/quality counts. Distinguish wall-clock log time from GPST measurement time. Do not log every observation by default. Treat invalid configuration, unreadable data, unresolved mandatory timing, non-finite state and irrecoverable numerical failure as explicit failures; documented degraded modes must be opt-in or clearly signaled. Preserve failure reason and partial outputs as incomplete. Numerical regularization, resets and rejected fixes are observable diagnostics.
+
+## 8. Tests
+
+- Schema validation, missing/unknown/duplicate keys, unit checks, relative paths and CLI precedence.
+- Canonical configuration and input hash repeatability; changed input/config affects fingerprint; output path does not.
+- Run directory collision and incomplete/failure handling; no success marker on failure.
+- Exact integer timestamp and floating-point round-trip; schema version and missing value checks.
+- Same-input replay and cross-platform tolerance tests.
+- Evaluation on synthetic known trajectories, reference-point/time alignment, missing intervals, paired coverage and quantiles.
+- Privacy and provenance checks for any committed fixture.
+
+## Deferred implementation decisions
+
+Exact YAML keys/defaults, CLI names, output field dictionaries, manifest canonicalization, hash library, logging library, binary history format and metric thresholds will be finalized when the corresponding modules are implemented. No experiment runner or output schema has yet been implemented or validated.
