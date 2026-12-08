@@ -1,6 +1,6 @@
 # NavRef Mathematical Reference
 
-Living theoretical reference — v0.1. INS and manifold conventions are accepted; GNSS models in Section 7 are proposed for review. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
+Living theoretical reference — v0.2. INS, manifold and GNSS conventions are accepted; Section 9 state lifecycle is proposed for review. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
 
 ## 1. Notation and time
 
@@ -211,7 +211,7 @@ $$
 
 Gyro noise may be shared with state propagation; do not assume its induced velocity measurement noise is independent without justification. Antenna phase-center corrections may depend on frequency. Mounting rotations are distinct from dynamic attitude.
 
-## 7. GNSS observations — proposed baseline
+## 7. GNSS observations — accepted baseline
 
 ### 7.1 Geometry and clocks
 
@@ -287,12 +287,97 @@ $$
 
 These Euclidean equations are a reference, not a complete manifold/dynamic-state RTS implementation. For rotations, compute differences and injections through boxminus/boxplus and transport covariances to consistent tangent spaces. For changing state sets retain cross-covariance and identity maps, including reset transforms. Derive and validate these mappings before coding the smoother. Do not treat two filters that share observations as independent; derive a consistent information combination.
 
-## 9. Validation and references
+## 9. State lifecycle and estimator interfaces — proposed baseline
+
+### 9.1 Gaussian state augmentation
+
+Let the existing local error have covariance $P$. For a new state initialized by a function of the existing state and independent noise, $\delta z=J\delta x+\eta$, with $\operatorname{Cov}(\eta)=Q_z$:
+
+$
+P_{\rm aug}=\begin{bmatrix}P&PJ^T\\JP&JPJ^T+Q_z\end{bmatrix}.
+$
+
+Independent initialization is the special case $J=0$. If $\eta$ is correlated with the existing error, define $C=\operatorname{Cov}(\delta x,\eta)$; the upper-right block becomes $PJ^T+C$, and the lower-right becomes $JPJ^T+JC+C^TJ^T+Q_z$. When initialization is derived from an observation, subsequent reuse of that observation requires a consistent treatment of the shared noise/information. An independent prior must not be fabricated for a measurement-derived state.
+
+### 9.2 Marginalization, conditioning and reset
+
+Partition the joint Gaussian into retained states $x$ and retiring states $z$, with covariance blocks $P_{xx},P_{xz},P_{zx},P_{zz}$. Marginal removal retains mean $\mu_x$ and covariance $P_{xx}$. It does not impose a constraint on $z$.
+
+If $z=z^\star$ is known exactly and $P_{zz}$ is nonsingular, conditional estimation instead gives
+
+$
+\mu_{x|z}=\mu_x+P_{xz}P_{zz}^{-1}(z^\star-\mu_z),\qquad
+P_{x|z}=P_{xx}-P_{xz}P_{zz}^{-1}P_{zx}.
+$
+
+For noisy independent observation of $z$, add its covariance to the innovation covariance. For manifold states apply the conditional correction in the declared local tangent space and reset covariance appropriately. In information form, marginalizing nuisance variables corresponds to the Schur complement (when the eliminated block is invertible); simply deleting their information rows/columns is not marginalization. In factor graphs marginalization may produce a dense prior at a particular linearization point.
+
+A physical reset is a model change: retire the old state identity and initialize a new state with a specified conditional or independent distribution. This differs from an ESKF tangent reset, which changes coordinates around an updated nominal state without replacing the physical variable.
+
+### 9.3 Reparameterization
+
+For a coordinate change $\delta x'=T\delta x$, transform the full covariance $P'=TPT^T$. If only one block changes, transform its cross-covariance with every other block as well. For a nonlinear transform use the local Jacobian between declared tangent points; the resulting covariance is a first-order approximation. Noninvertible maps require explicit treatment of information loss or new uncertain directions.
+
+For receiver clock reference switching from GPS to constellation $q$, with $\beta_{\rm GPS}=0$,
+
+$
+b'=b+\beta_q,\qquad \beta'_j=\beta_j-\beta_q
+$
+
+for all retained $j\ne q$ (including GPS). The transformation preserves every modeled per-system clock $b+\beta_j$. Drift transformation depends on whether ISB drifts exist. Temporary lack of GPS observations is not itself a reason to discard a prior-supported GPS clock; evaluate the observability of the chosen parameterization.
+
+### 9.4 Ambiguity reference changes
+
+For compatible double-difference carrier ambiguities $n_i^{(r)}=a_i-a_r$, where $a_i$ is a single-difference integer ambiguity on a continuous arc, switching reference from $r$ to $q$ gives
+
+$
+n_i^{(q)}=n_i^{(r)}-n_q^{(r)},\qquad
+n_r^{(q)}=-n_q^{(r)}.
+$
+
+On the same complete satellite/arc set, the transformation matrix $U$ is integer unimodular (its inverse is also integer, determinant magnitude one). It preserves the integer lattice, and $P'_{nn}=UP_{nn}U^T$, $P'_{xn}=P_{xn}U^T$. With unavailable arcs use a justified partial mapping or reinitialize; do not extrapolate an integer across a slip.
+
+### 9.5 Integer ambiguity resolution
+
+Partition the float solution into other continuous state coordinates $x$ and integer-candidate coordinates $a$. With positive definite float ambiguity covariance $P_{aa}$, integer least squares solves
+
+$
+\check a=\arg\min_{z\in\mathbb Z^m}(z-\hat a)^TP_{aa}^{-1}(z-\hat a).
+$
+
+LAMBDA/mLAMBDA searches the lattice efficiently; validation is a distinct decision. For a validated subset $a$ with exact integer constraint, the Gaussian conditional solution is
+
+$
+\hat x_{\rm fix}=\hat x+P_{xa}P_{aa}^{-1}(\check a-\hat a),\qquad
+P_{x,\rm fix}=P_{xx}-P_{xa}P_{aa}^{-1}P_{ax}.
+$
+
+For partial fixing, $x$ includes unfixed ambiguities. With nonlinear nominal states inject local corrections through boxplus and reset the conditional covariance. The result is conditional on the chosen integers being correct; it does not include the risk of an incorrect fix. Keep a float estimation branch independent of the conditional output in the initial implementation. Do not reuse the fixed solution as an independent observation of the float solution.
+
+### 9.6 Cross-covariance with dynamic dimensions
+
+For a local linear Gaussian transition $\delta x_{k+1}=F_k\delta x_k+w_k$ with $w_k$ independent of $\delta x_k$, $F_k$ may be rectangular, and
+
+$
+P_{k+1|k}=F_kP_{k|k}F_k^T+Q_k,\qquad
+C_k=P_{k|k}F_k^T.
+$
+
+More generally, $C_k$ is the actual joint cross-covariance, not necessarily this simple product if transition noise is correlated with the prior. Given a consistent Gaussian joint distribution, the RTS gain is $A_k=C_kP_{k+1|k}^{-1}$ on identifiable directions, even when adjacent dimensions differ. Use a rank-aware solve when appropriate and do not invent constraints on null directions. Store the mapping, predicted layout and tangent points. State retirement may still allow inference about earlier states through their cross-covariance with retained states. A newly augmented independent state contributes no direct backward information about earlier states; correlated initialization changes that conclusion.
+
+Before manifold RTS, express the next smoothed uncertainty in the tangent space of its predicted state, then express the updated uncertainty at the new smoothed nominal state. Derive the exact local Jacobian mappings for the adopted approximation, including ESKF injection/reset. Discrete fixes and non-Gaussian candidate uncertainty are not ordinary Gaussian transitions.
+
+### 9.7 Numerical representation
+
+Covariance-form KF is the reference backend. Alternate representations may use $P=UDU^T$ with unit upper triangular $U$ and diagonal $D$, or $P=SS^T$ with a square-root factor $S$ (orientation documented). The backend exposes operations, selected covariance queries and explicit snapshots rather than requiring mutable dense covariance. Rank, conditioning and positive semidefiniteness checks must follow the actual representation; declare failure and any regularization instead of silently altering uncertainty. The common independent-noise KF formulas in Section 5 do not cover correlated prior/measurement noise without modification.
+
+
+## 10. Validation and references
 
 Every implemented model should record assumptions, units, sign conventions, derivation, numerical approximations, implementation location and corresponding tests here. Add test references alongside code; this document is not evidence of a validated implementation.
 
 Initial references:
 - Joan Sola, Quaternion kinematics for the error-state Kalman filter: https://arxiv.org/abs/1711.02508
-- Existing project engineering documents: [architecture](architecture.md), [data pipeline](data-pipeline.md), [navigation conventions](navigation-conventions.md), [GNSS conventions](gnss-conventions.md).
+- Existing project engineering documents: [architecture](architecture.md), [data pipeline](data-pipeline.md), [navigation conventions](navigation-conventions.md), [GNSS conventions](gnss-conventions.md), [estimator and state management](estimator-state-management.md).
 
 Further model-specific references and test evidence will be added when implementation begins.
