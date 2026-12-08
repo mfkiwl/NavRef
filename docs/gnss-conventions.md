@@ -1,6 +1,6 @@
 # GNSS Observation and Signal Conventions
 
-Status: draft v0.1 — proposed for review. See the [Mathematical Reference](mathematical-reference.md), Section 7, for equations, derivations and assumptions.
+Status: accepted design v0.1. See the [Mathematical Reference](mathematical-reference.md), Section 7, for equations, derivations and assumptions.
 
 ## Scope and initial baseline
 
