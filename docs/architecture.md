@@ -1,6 +1,6 @@
 # NavRef Software Architecture
 
-Status: accepted initial architecture (v0.1)
+Status: accepted initial architecture (v0.2)
 
 ## Purpose
 
@@ -14,6 +14,14 @@ NavRef is an offline GNSS/INS reference navigation engine, initially targeting r
 - Prefer small, testable C++17 modules and composition over complex runtime plugin frameworks.
 - Use configuration-driven experiments, pinned dependencies, explicit units, and deterministic processing.
 - Report uncertainty and quality. A fixed or smoothed solution is not independently verified ground truth.
+
+## Naming principles
+
+Prefer expressive, memorable English module and variable names. Literary references and metaphors are welcome when their roles are meaningful, consistent with a coherent naming theme, and understandable to new contributors. There is no prescribed name-length limit.
+
+Favor precise technical identifiers for mathematical quantities, units, coordinate frames, public data schemas and protocol fields; expressive names may supplement them rather than obscure their semantics. Document non-obvious names in a glossary and use one name per concept. Maintain consistent casing and naming conventions across modules.
+
+All module and variable names in design documents are working labels. Defer the final naming scheme and individual identifiers until the design conventions are established and implementation begins.
 
 ## Logical layers
 
@@ -118,4 +126,4 @@ Validation and regression tests are required throughout the phases, not only at 
 
 ## Next design decisions
 
-Specify the offline dataset, timestamp mapping, event scheduling and IMU interval semantics before implementing the integration pipeline. See [data pipeline design draft](data-pipeline.md).
+The [offline data pipeline](data-pipeline.md) is accepted. Next, specify coordinate frames, attitude and error-state conventions, and their mathematical interfaces before implementing navigation algorithms. See [coordinate and attitude conventions draft](navigation-conventions.md).
