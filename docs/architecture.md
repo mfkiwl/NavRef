@@ -1,0 +1,121 @@
+# NavRef Software Architecture
+
+Status: accepted initial architecture (v0.1)
+
+## Purpose
+
+NavRef is an offline GNSS/INS reference navigation engine, initially targeting raw u-blox ZED-F9K measurements. Its goal is to support reproducible comparison of sequential and batch navigation algorithms and produce independently validated reference trajectories.
+
+## Design principles
+
+- Keep vendor protocols out of physical models and estimators.
+- Separate physical prediction, noise models, quality control, and robust estimation.
+- Share mathematical models without forcing sequential and batch estimators into identical internal state representations.
+- Prefer small, testable C++17 modules and composition over complex runtime plugin frameworks.
+- Use configuration-driven experiments, pinned dependencies, explicit units, and deterministic processing.
+- Report uncertainty and quality. A fixed or smoothed solution is not independently verified ground truth.
+
+## Logical layers
+
+| Layer | Responsibilities |
+| --- | --- |
+| Application | CLI, configuration, experiment orchestration |
+| Data | UBX/RINEX/RTCM decoding and hardware-independent observations |
+| Preprocessing | Clock alignment, calibration, observation quality control |
+| Physical model | GNSS prediction, INS mechanization, error propagation, motion constraints |
+| Estimation | WLS, EKF, integer ambiguity estimation, smoothing and factor graph optimization |
+| Solution and evaluation | PVA, uncertainty, quality, trajectory export and independent validation |
+
+These are responsibility boundaries rather than a mandatory serial execution pipeline. The application composes the modules; physical models must not depend on vendor parsers or concrete estimators.
+
+## Proposed repository layout
+
+```text
+NavRef/
+  apps/
+  include/navref/
+  src/
+    core/
+    io/
+    gnss/
+    ins/
+    fusion/
+    estimation/
+    smoothing/
+    quality/
+  configs/
+  scripts/
+  tests/
+  data/
+  docs/
+  .github/workflows/
+  CMakeLists.txt
+  CMakePresets.json
+```
+
+The estimation module contains generic mathematical algorithms. Fusion contains navigation-specific state management, model selection, state injection and update orchestration. Create modules incrementally as implementation requires them.
+
+## Common data types
+
+GnssTime, SatelliteId, SignalId, GnssObservation, GnssEpoch, ImuSample, BroadcastEphemeris, SatelliteState, NavState and NavSolution.
+
+Observation types retain raw measurement units, validity, lock time, half-cycle status and available uncertainty information. Invalid observations are not encoded as zero. Vendor-specific identifiers are normalized in the I/O layer while source provenance remains available.
+
+## Time, coordinates and units
+
+- GPST: signed int64 nanoseconds since GPS epoch (1980-01-06); UTC only at external interfaces when needed.
+- Global position and velocity: ECEF, m and m/s. ECEF is the preferred initial mechanization frame; local ENU/NED outputs are explicit conversions.
+- Attitude: SO(3)/quaternion; rotation direction, perturbation convention and quaternion ordering must be documented before implementation.
+- Angular rate: rad/s; specific force: m/s^2.
+- Clock bias and drift: m and m/s.
+- Carrier phase: cycles; Doppler: Hz with explicitly documented sign. Model layer performs conversion.
+- Ambiguity: cycles unless a combination explicitly specifies another unit.
+- Sensor and antenna reference points, lever arms and frame transforms must be explicit.
+
+## Model boundaries
+
+GNSS observation prediction and Jacobians are deterministic functions of state, observation and model context. Noise models provide measurement covariance; quality control and robust weighting are separate. The estimator adapter assembles residuals, H and R with a documented sign convention and state layout.
+
+INS modules:
+- InsMechanization: nominal state propagation.
+- InsErrorModel: linearized state transitions and process covariance consistent with the mechanization.
+- ImuPreintegration: optional batch-estimator representation.
+
+Share gravity, Earth rotation, frame transformations and calibration across these modules. Do not require identical interfaces for mechanization and preintegration.
+
+## State organization
+
+A 15-dimensional INS error state (position, velocity, attitude, gyro bias and accelerometer bias) is the initial baseline. Optional extension blocks may include lever arm, clock offset and scale factors. GNSS states include clocks, drift, inter-system biases and dynamic ambiguities as required by the chosen measurement model.
+
+Use fixed-size Eigen matrices for constant-size blocks, dynamic matrices for full covariance and satellite-dependent observations. Preserve cross-covariances. A lightweight StateLayout/StateRegistry manages state identities, indices, augmentation, marginalization and reset events. An ambiguity identity must distinguish separate continuous tracking arcs.
+
+## Estimation routes
+
+1. Forward EKF/RTK followed by RTS smoothing (initial baseline).
+2. Bidirectional filtering with mathematically consistent combination of shared information.
+3. Batch/factor graph optimization with relinearization and optional IMU preintegration.
+
+Routes share data and physical models, but need not share internal state layout. For RTS retain nominal filtered and predicted states, covariances, transition or cross-covariance, error-state reset mappings and state identity changes. Dynamic state dimensions and SO(3) require consistent tangent spaces and explicit state mapping. Ambiguity fixing decisions must be tracked; do not silently treat fixed integers as infallible.
+
+## Reproducibility and outputs
+
+Use YAML configuration and a simple CLI such as navref solve --config configs/experiment.yaml. Each run records effective configuration, Git revision and dirty status, software version, input hashes, logs, trajectory and quality indicators. Optional outputs include residuals, covariance and filter history.
+
+Provide position, velocity, attitude, uncertainty, satellite count, residual statistics, ambiguity status, GNSS outage duration and relevant smoothing diagnostics. State the reference point, coordinate frame and output time basis. Independent validation is necessary before claiming ground-truth-grade accuracy.
+
+## Development phases
+
+0. Infrastructure: CMake, dependency pinning, common types, conventions, configuration, test framework.
+1. Standalone GNSS: parsers, satellite states, SPP, Doppler velocity.
+2. INS and loose coupling: time alignment, mechanization, initialization, ESKF.
+3. Tight coupling: pseudorange and Doppler.
+4. RTK: base data, carrier-phase modeling, ambiguity management and fixing.
+5. Offline smoothing: RTS, bidirectional filtering and reference trajectory.
+6. Factor graph: preintegration, GNSS factors, batch estimation and comparison.
+7. Independent reference validation and quality classification.
+
+Validation and regression tests are required throughout the phases, not only at the end.
+
+## Next design decisions
+
+Specify the offline dataset, timestamp mapping, event scheduling and IMU interval semantics before implementing the integration pipeline. See [data pipeline design draft](data-pipeline.md).
