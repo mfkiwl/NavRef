@@ -1,6 +1,6 @@
 # NavRef Mathematical Reference
 
-Living theoretical reference — v0.2. INS, manifold and GNSS conventions are accepted; Section 9 state lifecycle is proposed for review. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
+Living theoretical reference — v0.3. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
 
 ## 1. Notation and time
 
@@ -287,7 +287,7 @@ $$
 
 These Euclidean equations are a reference, not a complete manifold/dynamic-state RTS implementation. For rotations, compute differences and injections through boxminus/boxplus and transport covariances to consistent tangent spaces. For changing state sets retain cross-covariance and identity maps, including reset transforms. Derive and validate these mappings before coding the smoother. Do not treat two filters that share observations as independent; derive a consistent information combination.
 
-## 9. State lifecycle and estimator interfaces — proposed baseline
+## 9. State lifecycle and estimator interfaces — accepted baseline
 
 ### 9.1 Gaussian state augmentation
 
