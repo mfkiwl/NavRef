@@ -1,0 +1,440 @@
+#include "navref/gnss/oracle.hpp"
+#include "navref/gnss/signal_bias_store.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <variant>
+
+namespace navref::gnss {
+namespace {
+
+/**
+ * @brief Create a synthetic LNAV record with nonzero harmonics and independent clock epoch.
+ * @return Broadcast fixture used by the numerical reference and selection tests.
+ */
+GpsLnavEphemeris lnav() {
+    const auto toe = GnssTime::from_week_tow(2400, 345600000000000LL);
+    GpsLnavEphemeris e{{Constellation::Gps, 12}, toe.add_ns(-60000000000LL), toe};
+    e.gps_week = 2400;
+    e.toe_s = 345600;
+    e.sqrt_a_sqrt_m = 5153.795;
+    e.eccentricity = 0.01;
+    e.m0_rad = -0.75;
+    e.delta_n_radps = 4e-9;
+    e.omega0_rad = 1.1;
+    e.omega_dot_radps = -8e-9;
+    e.i0_rad = 0.94;
+    e.idot_radps = 2e-10;
+    e.argument_of_perigee_rad = -1.2;
+    e.cuc_rad = 1.2e-6;
+    e.cus_rad = -2.3e-6;
+    e.crc_m = 225;
+    e.crs_m = -32;
+    e.cic_rad = -4e-8;
+    e.cis_rad = 5e-8;
+    e.af0_s = -2.5e-4;
+    e.af1_sps = 3e-12;
+    e.af2_sps2 = -1e-18;
+    e.iode = 42;
+    e.iodc = 298;
+    e.tgd_s = -7e-9;
+    e.sv_accuracy_m = 2.4;
+    e.fit_interval_hours = 4;
+    e.transmission_time = toe.add_ns(-3600000000000LL);
+    e.transmission_time_s = 342000;
+    e.source_id = "fixture";
+    e.source_line = 3;
+    return e;
+}
+
+/**
+ * @brief Create the matching modern record with deliberately nonzero secular rates.
+ * @param family CNAV or CNAV-2 message family.
+ * @return Modern orbit fixture with independent TOP.
+ */
+GpsCnavEphemeris modern(GpsCnavMessage family = GpsCnavMessage::Cnav) {
+    const auto l = lnav();
+    GpsCnavEphemeris e{l.satellite, family, l.toe, l.toe, l.toe.add_ns(-7200000000000LL)};
+    e.prediction_week = 2400;
+    e.top_s = 338400;
+    e.sqrt_a0_sqrt_m = l.sqrt_a_sqrt_m;
+    e.a_dot_mps = 0.02;
+    e.eccentricity = l.eccentricity;
+    e.m0_rad = l.m0_rad;
+    e.delta_n0_radps = l.delta_n_radps;
+    e.delta_n0_dot_radps2 = 2.5e-12;
+    e.omega0_rad = l.omega0_rad;
+    e.omega_dot_radps = l.omega_dot_radps;
+    e.i0_rad = l.i0_rad;
+    e.idot_radps = l.idot_radps;
+    e.argument_of_perigee_rad = l.argument_of_perigee_rad;
+    e.cuc_rad = l.cuc_rad;
+    e.cus_rad = l.cus_rad;
+    e.crc_m = l.crc_m;
+    e.crs_m = l.crs_m;
+    e.cic_rad = l.cic_rad;
+    e.cis_rad = l.cis_rad;
+    e.af0_s = l.af0_s;
+    e.af1_sps = l.af1_sps;
+    e.af2_sps2 = l.af2_sps2;
+    e.code_biases.tgd_s = l.tgd_s;
+    e.code_biases.isc_l5q5_s = 2e-9;
+    e.transmission_time = l.transmission_time;
+    e.transmission_time_s = l.transmission_time_s;
+    e.source_id = "fixture";
+    e.source_line = 13;
+    return e;
+}
+
+/** @brief Verify equatorial circular-orbit position, velocity and clock against closed form. */
+TEST(OracleOrbit, CircularClosedForm) {
+    auto e = lnav();
+    e.toe = GnssTime::from_week_tow(2400, 0);
+    e.toc = e.toe;
+    e.toe_s = 0;
+    e.sqrt_a_sqrt_m = 5154;
+    e.eccentricity = e.m0_rad = e.delta_n_radps = e.omega0_rad = 0;
+    e.omega_dot_radps = e.i0_rad = e.idot_radps = e.argument_of_perigee_rad = 0;
+    e.cuc_rad = e.cus_rad = e.crc_m = e.crs_m = e.cic_rad = e.cis_rad = 0;
+    const double a = 5154.0 * 5154.0;
+    const double rate = std::sqrt(3.986005e14 / (a * a * a)) - 7.2921151467e-5;
+    for (const std::int64_t dt : {-100LL, 0LL, 100LL}) {
+        const auto result = propagate_gps(e, e.toe.add_ns(dt * kNanosecondsPerSecond));
+        ASSERT_EQ(result.status, OrbitStatus::Success);
+        ASSERT_TRUE(result.state);
+        const double angle = rate * dt;
+        const Eigen::Vector3d pos(a * std::cos(angle), a * std::sin(angle), 0);
+        const Eigen::Vector3d vel(-a * rate * std::sin(angle), a * rate * std::cos(angle), 0);
+        EXPECT_LT((result.state->position_ecef_m - pos).norm(), 1e-7);
+        EXPECT_LT((result.state->velocity_ecef_mps - vel).norm(), 1e-9);
+        EXPECT_DOUBLE_EQ(result.state->relativistic_bias_s, 0);
+        EXPECT_DOUBLE_EQ(result.state->relativistic_drift_sps, 0);
+        EXPECT_NEAR(result.state->clock_bias_s, e.af0_s + e.af1_sps * dt +
+                    e.af2_sps2 * dt * dt, 1e-18);
+        EXPECT_NEAR(result.state->clock_drift_sps, e.af1_sps + 2 * e.af2_sps2 * dt, 1e-24);
+    }
+}
+
+/** @brief Compare both orbit families to high-precision independently evaluated synthetic equations. */
+TEST(OracleOrbit, HighPrecisionReference) {
+    const auto l = lnav();
+    const auto t = l.toe.add_ns(1234500000000LL);
+    const auto legacy = propagate_gps(l, t);
+    const auto cnav = propagate_gps(modern(), t);
+    const auto cnav2 = propagate_gps(modern(GpsCnavMessage::Cnav2), t);
+    ASSERT_TRUE(legacy.state);
+    ASSERT_TRUE(cnav.state);
+    ASSERT_TRUE(cnav2.state);
+    EXPECT_LT((legacy.state->position_ecef_m -
+        Eigen::Vector3d(9045294.598147595, -13385204.973207986, -20802344.336895853)).norm(), 1e-5);
+    EXPECT_LT((legacy.state->velocity_ecef_mps -
+        Eigen::Vector3d(1654.6098129200054, 2156.2416516027392, -641.0279258707569)).norm(), 1e-8);
+    EXPECT_NEAR(legacy.state->clock_bias_s, -0.00024998365827119055, 1e-17);
+    EXPECT_NEAR(legacy.state->clock_drift_sps, 1.7191964905244054e-13, 1e-22);
+    EXPECT_NEAR(legacy.state->relativistic_bias_s, 1.2459904539711608e-08, 1e-20);
+    EXPECT_LT((cnav.state->position_ecef_m -
+        Eigen::Vector3d(9045337.368145915, -13385180.635380102, -20802372.04632128)).norm(), 1e-5);
+    EXPECT_LT((cnav.state->velocity_ecef_mps -
+        Eigen::Vector3d(1654.6739362365286, 2156.2944721421472, -641.0518223537588)).norm(), 1e-8);
+    EXPECT_NEAR(cnav.state->clock_bias_s, -0.00024998383815056475, 1e-17);
+    EXPECT_NEAR(cnav.state->clock_drift_sps, 1.719796866303502e-13, 1e-22);
+    EXPECT_NEAR(cnav.state->relativistic_drift_sps, -2.8255513133696497e-12, 1e-22);
+    EXPECT_EQ(cnav.state->time, t);
+    EXPECT_EQ(cnav.state->satellite, l.satellite);
+    EXPECT_TRUE(cnav.state->position_ecef_m.isApprox(cnav2.state->position_ecef_m, 1e-15));
+    EXPECT_DOUBLE_EQ(cnav.state->clock_bias_s, cnav2.state->clock_bias_s);
+}
+
+/** @brief Check analytic ECEF velocity and clock drift against local time central differences. */
+TEST(OracleOrbit, AnalyticRates) {
+    for (const GpsBroadcastEphemeris record :
+         {GpsBroadcastEphemeris{lnav()}, GpsBroadcastEphemeris{modern()}}) {
+        const auto toe = std::visit([](const auto& e) { return e.toe; }, record);
+        for (const auto seconds : {-5100LL, -1500LL, 0LL, 2500LL, 5100LL}) {
+            const auto t = toe.add_ns(seconds * kNanosecondsPerSecond);
+            const auto center = propagate_gps(record, t);
+            const auto plus = propagate_gps(record, t.add_ns(100000000));
+            const auto minus = propagate_gps(record, t.add_ns(-100000000));
+            ASSERT_TRUE(center.state && plus.state && minus.state);
+            const Eigen::Vector3d numerical =
+                (plus.state->position_ecef_m - minus.state->position_ecef_m) / 0.2;
+            EXPECT_LT((center.state->velocity_ecef_mps - numerical).norm(), 2e-5);
+            EXPECT_NEAR(center.state->clock_drift_sps,
+                (plus.state->clock_bias_s - minus.state->clock_bias_s) / 0.2, 1e-18);
+        }
+    }
+}
+
+/** @brief Verify no group-delay correction is applied by pure orbit and clock propagation. */
+TEST(OracleOrbit, CommonClockExcludesCodeBias) {
+    auto a = modern();
+    auto b = a;
+    b.code_biases.tgd_s = 1e-7;
+    b.code_biases.isc_l5q5_s = -1e-7;
+    const auto x = propagate_gps(a, a.toe);
+    const auto y = propagate_gps(b, b.toe);
+    ASSERT_TRUE(x.state && y.state);
+    EXPECT_DOUBLE_EQ(x.state->clock_bias_s, y.state->clock_bias_s);
+    EXPECT_DOUBLE_EQ(x.state->clock_drift_sps, y.state->clock_drift_sps);
+}
+
+/** @brief Verify full-week stale data, inconsistent epochs and invalid numeric input fail explicitly. */
+TEST(OracleOrbit, InvalidAndStaleRecords) {
+    auto l = lnav();
+    EXPECT_EQ(propagate_gps(l, l.toe.add_ns(kNanosecondsPerGpsWeek)).status,
+              OrbitStatus::TimeOutsideDomain);
+    EXPECT_EQ(propagate_gps(l, l.toe.add_ns(kNanosecondsPerGpsWeek / 2)).status,
+              OrbitStatus::TimeOutsideDomain);
+    l.eccentricity = 1;
+    EXPECT_EQ(propagate_gps(l, l.toe).status, OrbitStatus::InvalidEphemeris);
+    l = lnav();
+    l.toe_s = 0;
+    EXPECT_EQ(propagate_gps(l, l.toe).status, OrbitStatus::InvalidEphemeris);
+    l = lnav();
+    l.af0_s = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(propagate_gps(l, l.toe).state);
+    auto c = modern();
+    c.toc = c.toc.add_ns(1);
+    EXPECT_EQ(propagate_gps(c, c.toe).status, OrbitStatus::InvalidEphemeris);
+    c = modern();
+    c.a_dot_mps = -1e8;
+    EXPECT_FALSE(propagate_gps(c, c.toe.add_ns(kNanosecondsPerSecond)).state);
+}
+
+/** @brief Select LNAV before CNAV regardless of their relative TOE/TOC ages. */
+TEST(OracleSelection, LegacyPriorityAndOptInFallback) {
+    const auto l = lnav();
+    const auto c = modern();
+    const auto t = l.toe;
+    const Oracle both({l}, {c, modern(GpsCnavMessage::Cnav2)});
+    EphemerisSelectionPolicy policy;
+    policy.allow_cnav_fallback = true;
+    const auto preferred = both.select(l.satellite, t, t, policy);
+    ASSERT_TRUE(preferred);
+    EXPECT_TRUE(std::holds_alternative<GpsLnavEphemeris>(*preferred));
+    const Oracle modern_only({}, {c});
+    EXPECT_FALSE(modern_only.select(l.satellite, t, t));
+    const auto fallback = modern_only.select(l.satellite, t, t, policy);
+    ASSERT_TRUE(fallback);
+    EXPECT_TRUE(std::holds_alternative<GpsCnavEphemeris>(*fallback));
+    auto stale = l;
+    stale.fit_interval_hours = 1;
+    const Oracle expired({stale}, {c});
+    const auto later = t.add_ns(1801000000000LL);
+    const auto replacement = expired.select(l.satellite, later, later, policy);
+    ASSERT_TRUE(replacement);
+    EXPECT_TRUE(std::holds_alternative<GpsCnavEphemeris>(*replacement));
+    EXPECT_FALSE(expired.select(l.satellite, later, later));
+}
+
+/** @brief Reject bad legacy IOD/health and unsafe common-orbit fallback candidates. */
+TEST(OracleSelection, HealthAndFamily) {
+    auto l = lnav();
+    auto c = modern();
+    const auto t = l.toe;
+    EphemerisSelectionPolicy policy;
+    policy.allow_cnav_fallback = true;
+    l.iodc = 43;
+    EXPECT_FALSE(Oracle({l}, {}).select(l.satellite, t, t));
+    l = lnav();
+    l.sv_health = 1;
+    EXPECT_FALSE(Oracle({l}, {}).select(l.satellite, t, t));
+    for (const std::uint8_t health : {1, 2, 4}) {
+        c.sv_health = health;
+        EXPECT_FALSE(Oracle({}, {c}).select(l.satellite, t, t, policy));
+    }
+    c.sv_health = 0;
+    c.flags = 4;
+    EXPECT_FALSE(Oracle({}, {c}).select(l.satellite, t, t, policy));
+    EXPECT_FALSE(Oracle({}, {modern(GpsCnavMessage::Cnav2)}).select(l.satellite, t, t, policy));
+    EXPECT_FALSE(Oracle({lnav()}, {}).select({Constellation::Galileo, 12}, t, t));
+}
+
+/** @brief Use one selected common orbit with independent per-code L5 bias metadata. */
+TEST(SignalBias, CommonOrbitAndIndependentL5Bias) {
+    const auto l = lnav();
+    auto c = modern();
+    c.code_biases.tgd_s = -5e-9;
+    c.code_biases.isc_l1ca_s = 5e-9;
+    c.code_biases.isc_l5i5_s = -3e-9;
+    c.code_biases.isc_l5q5_s = 2e-9;
+    const auto t = l.toe;
+    const Oracle oracle({l}, {c});
+    const SignalBiasStore store({c});
+    const auto orbit = oracle.select(l.satellite, t, t);
+    ASSERT_TRUE(orbit);
+    ASSERT_TRUE(std::holds_alternative<GpsLnavEphemeris>(*orbit));
+    EXPECT_EQ(store.l5_health(l.satellite, t, t), SignalHealth::Healthy);
+    const auto i = store.select_l5(l.satellite, SignalId::GpsL5I, t, t);
+    const auto q = store.select_l5(l.satellite, SignalId::GpsL5Q, t, t);
+    ASSERT_TRUE(i && q);
+    const auto l1 = gps_code_bias(*orbit, SignalId::GpsL1Ca);
+    const auto l5i = gps_code_bias(*orbit, SignalId::GpsL5I, i);
+    const auto l5q = gps_code_bias(*orbit, SignalId::GpsL5Q, q);
+    ASSERT_TRUE(l1 && l5i && l5q);
+    EXPECT_EQ(l1->convention, CodeBiasConvention::L1TgdOnly);
+    EXPECT_FALSE(l1->l5);
+    EXPECT_NEAR(l1->predicted_range_bias_m, -7e-9 * kSpeedOfLightMps, 1e-12);
+    EXPECT_EQ(l5i->convention, CodeBiasConvention::L5TgdAndIsc);
+    EXPECT_NEAR(l5i->predicted_range_bias_m, -4e-9 * kSpeedOfLightMps, 1e-12);
+    EXPECT_NEAR(l5q->predicted_range_bias_m, -9e-9 * kSpeedOfLightMps, 1e-12);
+    ASSERT_TRUE(l5q->modern_minus_orbit_tgd_s);
+    EXPECT_NEAR(*l5q->modern_minus_orbit_tgd_s, 2e-9, 1e-23);
+    ASSERT_TRUE(l5q->l5);
+    EXPECT_EQ(l5q->l5->source_line, c.source_line);
+    EXPECT_FALSE(gps_code_bias(*orbit, SignalId::GpsL5I, q));
+    EXPECT_FALSE(gps_code_bias(*orbit, SignalId::GpsL5Q));
+    EXPECT_FALSE(gps_code_bias(*orbit, SignalId::GpsL2Cl, q));
+    EXPECT_FALSE(store.select_l5(l.satellite, SignalId::GpsL1Ca, t, t));
+    auto other = *q;
+    other.satellite.number = 11;
+    EXPECT_FALSE(gps_code_bias(*orbit, SignalId::GpsL5Q, other));
+    auto updated = c;
+    updated.code_biases.isc_l5q5_s = 4e-9;
+    const SignalBiasStore newer_store({updated});
+    const auto new_q = newer_store.select_l5(l.satellite, SignalId::GpsL5Q, t, t);
+    const auto new_bias = gps_code_bias(*orbit, SignalId::GpsL5Q, new_q);
+    ASSERT_TRUE(new_bias);
+    EXPECT_NEAR(new_bias->predicted_range_bias_m, -11e-9 * kSpeedOfLightMps, 1e-12);
+    const auto unchanged = oracle.select(l.satellite, t, t);
+    ASSERT_TRUE(unchanged);
+    EXPECT_EQ(std::get<GpsLnavEphemeris>(*unchanged).iode, l.iode);
+}
+
+/** @brief Separate slowly changing ISC availability from recent signal-health reports. */
+TEST(SignalBias, IndependentAgeAndAvailability) {
+    auto old = modern();
+    const auto t = old.toe;
+    old.transmission_time = t.add_ns(-36000000000000LL);
+    const SignalBiasStore store({old});
+    EXPECT_TRUE(store.select_l5(old.satellite, SignalId::GpsL5Q, t, t));
+    EXPECT_EQ(store.l5_health(old.satellite, t, t), SignalHealth::Unknown);
+    SignalBiasPolicy policy;
+    policy.l5_bias_max_age_s = 3600;
+    EXPECT_FALSE(store.select_l5(old.satellite, SignalId::GpsL5Q, t, t, policy));
+    auto future = modern();
+    future.transmission_time = t.add_ns(1000000000LL);
+    const SignalBiasStore future_store({future});
+    EXPECT_FALSE(future_store.select_l5(future.satellite, SignalId::GpsL5Q, t, t));
+    EXPECT_EQ(future_store.l5_health(future.satellite, t, t), SignalHealth::Unknown);
+    future.transmission_time.reset();
+    const SignalBiasStore missing({future});
+    EXPECT_FALSE(missing.select_l5(future.satellite, SignalId::GpsL5Q, t, t));
+    policy.availability = EphemerisAvailability::Offline;
+    EXPECT_TRUE(missing.select_l5(future.satellite, SignalId::GpsL5Q, t, t, policy));
+    policy.l5_health_max_age_s = 0;
+    EXPECT_THROW(static_cast<void>(missing.l5_health(future.satellite, t, t, policy)),
+                 std::invalid_argument);
+}
+
+/** @brief Never replace a newer unhealthy CNAV health report with older healthy data. */
+TEST(SignalBias, LatestHealthAndCnav2Limit) {
+    const auto c = modern();
+    const auto t = c.toe;
+    auto unhealthy = c;
+    unhealthy.transmission_time = t.add_ns(-1000000000LL);
+    unhealthy.sv_health = 1;
+    const SignalBiasStore store({c, unhealthy});
+    EXPECT_EQ(store.l5_health(c.satellite, t, t), SignalHealth::Unhealthy);
+    EXPECT_TRUE(store.select_l5(c.satellite, SignalId::GpsL5Q, t, t));
+    unhealthy.transmission_time = c.transmission_time;
+    EXPECT_EQ(SignalBiasStore({unhealthy, c}).l5_health(c.satellite, t, t),
+              SignalHealth::Unhealthy);
+    unhealthy.sv_health = 0;
+    unhealthy.flags = 4;
+    EXPECT_EQ(SignalBiasStore({c, unhealthy}).l5_health(c.satellite, t, t),
+              SignalHealth::Unhealthy);
+    auto cnav2 = modern(GpsCnavMessage::Cnav2);
+    cnav2.code_biases.isc_l5q5_s = 0;
+    const SignalBiasStore only_cnav2({cnav2});
+    EXPECT_EQ(only_cnav2.l5_health(c.satellite, t, t), SignalHealth::Unknown);
+    const auto zero = only_cnav2.select_l5(c.satellite, SignalId::GpsL5Q, t, t);
+    ASSERT_TRUE(zero);
+    EXPECT_DOUBLE_EQ(zero->isc_s, 0);
+    EXPECT_FALSE(only_cnav2.select_l5(c.satellite, SignalId::GpsL5I, t, t));
+    EXPECT_EQ(SignalBiasStore({c, cnav2}).l5_health(c.satellite, t, t),
+              SignalHealth::Healthy);
+}
+
+/** @brief Preserve valid zeros and reject invalid/missing TGD or ISC without changing orbit health. */
+TEST(SignalBias, MissingBiasAndFallbackTgd) {
+    auto c = modern();
+    const auto t = c.toe;
+    c.code_biases.isc_l5q5_s.reset();
+    const SignalBiasStore missing({c});
+    EXPECT_EQ(missing.l5_health(c.satellite, t, t), SignalHealth::Healthy);
+    EXPECT_FALSE(missing.select_l5(c.satellite, SignalId::GpsL5Q, t, t));
+    c.code_biases.isc_l5q5_s = 0;
+    c.code_biases.tgd_s.reset();
+    const SignalBiasStore store({c});
+    const auto q = store.select_l5(c.satellite, SignalId::GpsL5Q, t, t);
+    ASSERT_TRUE(q);
+    const auto l = lnav();
+    const auto bias = gps_code_bias(l, SignalId::GpsL5Q, q);
+    ASSERT_TRUE(bias);
+    EXPECT_FALSE(bias->modern_minus_orbit_tgd_s);
+    EXPECT_FALSE(gps_code_bias(c, SignalId::GpsL5Q, q));
+    c.code_biases.tgd_s = 0;
+    const auto fallback = gps_code_bias(c, SignalId::GpsL5Q, q);
+    ASSERT_TRUE(fallback);
+    EXPECT_DOUBLE_EQ(fallback->predicted_range_bias_m, 0);
+    auto invalid = *q;
+    invalid.isc_s = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(gps_code_bias(l, SignalId::GpsL5Q, invalid));
+}
+
+/** @brief Verify availability cutoff, explicit offline relaxation, age caps and fit interval. */
+TEST(OracleSelection, AvailabilityAndAge) {
+    auto l = lnav();
+    const auto t = l.toe;
+    l.transmission_time = t.add_ns(1000000000LL);
+    const Oracle future({l}, {});
+    EXPECT_FALSE(future.select(l.satellite, t, t));
+    EXPECT_TRUE(future.select(l.satellite, t, *l.transmission_time));
+    EphemerisSelectionPolicy policy;
+    policy.availability = EphemerisAvailability::Offline;
+    EXPECT_TRUE(future.select(l.satellite, t, t, policy));
+    l.transmission_time.reset();
+    l.fit_interval_hours = 1;
+    const Oracle missing({l}, {modern()});
+    EXPECT_FALSE(missing.select(l.satellite,
+        t.add_ns(1801000000000LL), t.add_ns(-7200000000000LL)));
+    const Oracle fit({l}, {});
+    EXPECT_TRUE(fit.select(l.satellite,
+        t.add_ns(1800000000000LL), t, policy));
+    EXPECT_FALSE(fit.select(l.satellite,
+        t.add_ns(1801000000000LL), t, policy));
+    policy.allow_cnav_fallback = true;
+    EXPECT_TRUE(missing.select(l.satellite,
+        t.add_ns(5400000000000LL), t, policy));
+    EXPECT_FALSE(missing.select(l.satellite,
+        t.add_ns(5401000000000LL), t, policy));
+    policy.max_clock_age_s = 10;
+    EXPECT_FALSE(fit.select(l.satellite, t, t, policy));
+    policy.modern_max_age_s = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(static_cast<void>(fit.select(l.satellite, t, t, policy)),
+                 std::invalid_argument);
+}
+
+/** @brief Verify deterministic ranking and ownership of the selected record copy. */
+TEST(OracleSelection, RankingAndOwnership) {
+    auto a = lnav();
+    auto b = a;
+    b.source_line = 4;
+    const auto t = a.toe;
+    const Oracle store({b, a}, {});
+    auto selected = store.select(a.satellite, t, t);
+    ASSERT_TRUE(selected);
+    EXPECT_EQ(std::get<GpsLnavEphemeris>(*selected).source_line, 3u);
+    std::get<GpsLnavEphemeris>(*selected).source_line = 999;
+    selected = store.select(a.satellite, t, t);
+    ASSERT_TRUE(selected);
+    EXPECT_EQ(std::get<GpsLnavEphemeris>(*selected).source_line, 3u);
+    EXPECT_FALSE(store.select({Constellation::Gps, 11}, t, t));
+}
+
+}
+}
