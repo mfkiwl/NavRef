@@ -128,4 +128,4 @@ Validation and regression tests are required throughout the phases, not only at 
 
 ## Next design decisions
 
-The [offline data pipeline](data-pipeline.md), [coordinate and attitude conventions](navigation-conventions.md), [GNSS observation and signal conventions](gnss-conventions.md), [estimator interfaces and state management](estimator-state-management.md), and [configuration and experiment protocol](experiment-protocol.md) are accepted. The [naming and coding conventions](coding-conventions.md) are also accepted. Phase 0 infrastructure is in progress.
+The [offline data pipeline](data-pipeline.md), [coordinate and attitude conventions](navigation-conventions.md), [GNSS observation and signal conventions](gnss-conventions.md), [estimator interfaces and state management](estimator-state-management.md), and [configuration and experiment protocol](experiment-protocol.md) are accepted. The [naming and coding conventions](coding-conventions.md) are also accepted. Phase 0 infrastructure includes common data types, mathematical primitives and experiment preparation. Full solver execution and navigation outputs remain deferred.

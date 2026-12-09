@@ -1,0 +1,16 @@
+schema_version: 1
+input:
+  rover: ../data/rover.ubx
+  navigation: ../data/brdc.rnx
+gnss:
+  systems: [GPS]
+  signals: [GPS_L1_CA]
+  observations: [pseudorange, doppler]
+  elevation_mask_deg: 10
+estimator:
+  mode: spp
+  backend: wls
+output:
+  directory: ../results/spp_baseline
+  reference_point: antenna
+  log_level: info

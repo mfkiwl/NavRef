@@ -1,6 +1,6 @@
 # Configuration and Experiment Protocol
 
-Status: accepted design v0.1. All interface names and example keys are provisional until coding conventions are finalized.
+Status: accepted design v0.2. All interface names and example keys are provisional until coding conventions are finalized.
 
 ## Purpose
 
@@ -113,4 +113,13 @@ Use configurable levels (error, warning, info, debug, trace), structured context
 
 ## Deferred implementation decisions
 
-Exact YAML keys/defaults, CLI names, output field dictionaries, manifest canonicalization, hash library, logging library, binary history format and metric thresholds will be finalized when the corresponding modules are implemented. No experiment runner or output schema has yet been implemented or validated.
+Exact YAML keys/defaults, CLI names, output field dictionaries, manifest canonicalization, hash library, logging library, binary history format and metric thresholds will be finalized when the corresponding modules are implemented. The implemented subset is described below; full experiment execution and navigation output schemas remain deferred.
+
+## Phase 0.5 implementation
+
+- Schema v1 accepts only the initial GPS L1 C/A pseudorange + Doppler, SPP/WLS setup. The solver is not implemented. Required fields: schema_version, input.rover, input.navigation and output.directory. Optional fields: gnss selections/elevation mask, estimator selections, output.reference_point and output.log_level. Unknown or duplicate keys and unsupported selections fail. Other sections of the planned schema remain unsupported. Elevation mask defaults to 10 degrees, in [0,90). YAML scalar conversion is used; scalar spelling 1 is required for schema_version. The example in configs/spp.example.yaml is the implemented schema; the conceptual example above includes future diagnostic fields not yet accepted.
+- validate checks configuration and nonempty readable regular files, not data format. inspect hashes inputs, not measurement contents. prepare creates the specified new directory and records metadata only. The CLI accepts --output-dir and --log-level for prepare; YAML paths are relative to the config file, CLI paths relative to the current working directory.
+- Input hashing uses PicoSHA2 with bounded 32 KiB chunks. The byte count and file size must agree; same-size concurrent modification is not reliably detected. Inputs must be immutable. The input format is the configured expectation, not a decoded fact.
+- The effective configuration is serialized as JSON syntax (valid YAML 1.2) into config.yaml. The ordered input identity records and canonical JSON configuration, excluding path locators and log verbosity, form the fingerprint together with recorded build metadata. The fingerprint schema is versioned. It is not an exact executable or source fingerprint. Git revision/dirty status are captured at configure time and may become stale after source edits; compiler, platform, build type and declared dependency versions are recorded, but full flags, exact source snapshot, resolved dependency commits and executable hash are not yet captured. Source reproducibility is explicitly not_verified.
+- The output directory name is the initial run ID (unique within its parent, not globally unique). Existing directories are rejected. Manifest status transitions preparing -> prepared or failed; algorithm_executed remains false. Files are replaced by rename on POSIX, not fsync-durable; failure marking is best effort. No trajectory or quality CSV is generated. Logs are synchronous JSON lines with Unix milliseconds, severity, module and message. Logging verbosity can suppress informational records. Paths in the local configuration and manifest may be private: redact before sharing.
+- Future solve/evaluate, decoded inspection, full schema, globally unique run IDs and full source provenance remain deferred. Tests use synthetic small files, not receiver logs.

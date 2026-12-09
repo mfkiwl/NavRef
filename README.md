@@ -30,7 +30,7 @@ ctest --preset debug
 ./build/debug/navref --version
 ```
 
-Use the `release` preset for optimized builds. The CLI currently exposes only help and version; navigation and experiment commands will be added with their implementations. Dependencies are selected by fixed release tags; exact commit hashes and license obligations should be checked before distribution.
+Use the `release` preset for optimized builds. The CLI exposes help, version, validate, inspect and prepare. No navigation solver is implemented yet. Dependencies are selected by fixed release tags or commit SHAs; verify license obligations before distribution.
 
 ## Implemented foundations
 
@@ -42,7 +42,21 @@ Use the `release` preset for optimized builds. The CLI currently exposes only he
 - Numerical Jacobian and covariance inspection utilities, with no automatic covariance repair.
 - Unit tests for the foundational data types, coordinate transformations, manifold operations and numerical diagnostics.
 
+- Strict initial YAML configuration, SHA-256 input identities, structured logs and preparation manifests.
+
 No UBX/RINEX parser, clock calibration, INS propagation or navigation solver is implemented yet.
+
+## Prepare an experiment
+
+Copy `configs/spp.example.yaml`, set paths to existing rover UBX and navigation RINEX files, then run:
+
+```bash
+./build/debug/navref validate --config configs/spp.example.yaml
+./build/debug/navref inspect --config configs/spp.example.yaml
+./build/debug/navref prepare --config configs/spp.example.yaml
+```
+
+The example paths are placeholders. Prepare creates a new output directory with `config.yaml`, `manifest.json` and `run.log`; existing directories are rejected. Status `prepared` means metadata only, not a completed navigation experiment. Input formats are not decoded. See [experiment protocol](docs/experiment-protocol.md) for implemented limitations.
 
 ## Data flow
 

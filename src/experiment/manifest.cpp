@@ -1,0 +1,221 @@
+#include "navref/experiment/manifest.hpp"
+#include "navref/experiment/logger.hpp"
+#include "navref/core/version.hpp"
+
+#include <nlohmann/json.hpp>
+#include <picosha2.h>
+
+#include <array>
+#include <chrono>
+#include <fstream>
+#include <stdexcept>
+
+namespace navref::experiment {
+namespace {
+
+using Json = nlohmann::json;
+
+/**
+ * @brief Return build provenance captured by CMake.
+ * @return Build metadata; configure-time Git state is not proof of exact source identity.
+ */
+Json build_identity() {
+    return {{"software_version", version()},
+            {"git_revision_at_configure", NAVREF_GIT_REVISION},
+            {"git_dirty_at_configure", NAVREF_GIT_DIRTY},
+            {"compiler", NAVREF_COMPILER},
+            {"platform", NAVREF_PLATFORM},
+            {"build_type", NAVREF_BUILD_TYPE},
+            {"dependencies", {{"eigen", "3.4.0"}, {"fmt", "11.1.4"}, {"cli11", "2.5.0"},
+                              {"yaml_cpp", "0.8.0"}, {"nlohmann_json", "3.11.3"},
+                              {"picosha2", "1.0.1"}}},
+            {"source_reproducibility", "not_verified"}};
+}
+
+/**
+ * @brief Serialize the typed effective configuration, including resolved defaults.
+ * @param config Effective configuration.
+ * @return JSON object (also valid YAML 1.2).
+ */
+Json effective_config(const ExperimentConfig& config) {
+    return {{"schema_version", config.schema_version},
+            {"input", {{"rover", config.rover.string()}, {"navigation", config.navigation.string()}}},
+            {"gnss", {{"systems", Json::array({"GPS"})}, {"signals", Json::array({"GPS_L1_CA"})},
+                      {"observations", Json::array({"pseudorange", "doppler"})},
+                      {"elevation_mask_deg", config.elevation_mask_deg}}},
+            {"estimator", {{"mode", "spp"}, {"backend", "wls"}}},
+            {"output", {{"directory", config.output_directory.string()}, {"reference_point", "antenna"},
+                        {"log_level", log_level_name(config.log_level)}}}};
+}
+
+/**
+ * @brief Encode input identity with an optional local file locator.
+ * @param input Identified file.
+ * @param include_path Whether to include its local path.
+ * @return Structured input record.
+ */
+Json input_json(const InputIdentity& input, bool include_path) {
+    Json result{{"role", input.role}, {"format", input.format},
+                {"size_bytes", input.size_bytes}, {"sha256", input.sha256}};
+    if (include_path) {
+        result["path"] = input.path.string();
+    }
+    return result;
+}
+
+/**
+ * @brief Write JSON to a temporary file and rename it over the destination.
+ * @param destination Output file within a run directory.
+ * @param value Structured content.
+ * @throws std::exception If serialization, writing or renaming fails.
+ * @note Atomic replacement on the target POSIX platforms is not crash durability.
+ */
+void write_json(const std::filesystem::path& destination, const Json& value) {
+    auto temporary = destination;
+    temporary += ".tmp";
+    std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+    stream << value.dump(2) << '\n';
+    stream.close();
+    if (!stream) {
+        throw std::runtime_error("Cannot write " + temporary.string());
+    }
+    std::filesystem::rename(temporary, destination);
+}
+
+/**
+ * @brief Obtain a wall-clock Unix timestamp for run metadata.
+ * @return Unix milliseconds, distinct from GNSS measurement time.
+ */
+std::int64_t unix_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+}
+
+/**
+ * @brief Hash a regular input file in bounded-size binary chunks.
+ * @param role Input role.
+ * @param format Expected input format; no format decoding is performed.
+ * @param path Input file path.
+ * @return File identity including observed byte count and SHA-256.
+ * @throws std::exception If the file cannot be read or its size changes.
+ * @note Inputs must remain immutable while being hashed and during subsequent use.
+ */
+InputIdentity identify_input(std::string role, std::string format,
+                             const std::filesystem::path& path) {
+    if (!std::filesystem::is_regular_file(path)) {
+        throw std::runtime_error("Not a regular input file: " + path.string());
+    }
+    const auto expected_size = std::filesystem::file_size(path);
+    std::ifstream stream(path, std::ios::binary);
+    if (!stream) {
+        throw std::runtime_error("Cannot read input: " + path.string());
+    }
+    picosha2::hash256_one_by_one hasher;
+    std::array<unsigned char, 32768> buffer{};
+    std::uintmax_t total = 0;
+    while (stream.read(reinterpret_cast<char*>(buffer.data()), buffer.size()) ||
+           stream.gcount() > 0) {
+        const auto count = stream.gcount();
+        hasher.process(buffer.begin(), buffer.begin() + count);
+        total += static_cast<std::uintmax_t>(count);
+    }
+    if (stream.bad() || !stream.eof() || total != expected_size ||
+        std::filesystem::file_size(path) != expected_size) {
+        throw std::runtime_error("Input read failed or size changed: " + path.string());
+    }
+    hasher.finish();
+    return {std::move(role), std::move(format), path, total, picosha2::get_hash_hex_string(hasher)};
+}
+
+/**
+ * @brief Validate and identify the two initial standalone-GNSS inputs.
+ * @param config Effective configuration.
+ * @return Ordered identities for rover and navigation data.
+ */
+std::vector<InputIdentity> inspect_inputs(const ExperimentConfig& config) {
+    validate_inputs(config);
+    return {identify_input("rover", "UBX", config.rover),
+            identify_input("navigation", "RINEX_NAV", config.navigation)};
+}
+
+/**
+ * @brief Hash the canonical algorithm configuration, input content and recorded build identity.
+ * @param config Effective configuration.
+ * @param inputs Ordered input identities.
+ * @return SHA-256 fingerprint; does not certify exact source reproducibility.
+ * @note Excludes input/output locators, logging verbosity and execution timestamps.
+ */
+std::string experiment_fingerprint(const ExperimentConfig& config,
+                                   const std::vector<InputIdentity>& inputs) {
+    auto effective = effective_config(config);
+    effective.erase("input");
+    effective["output"].erase("directory");
+    effective["output"].erase("log_level");
+    Json identities = Json::array();
+    for (const auto& input : inputs) {
+        identities.push_back(input_json(input, false));
+    }
+    const Json canonical{{"fingerprint_schema", 1}, {"configuration", effective},
+                         {"inputs", identities}, {"build", build_identity()}};
+    const auto serialized = canonical.dump();
+    return picosha2::hash256_hex_string(serialized.begin(), serialized.end());
+}
+
+/**
+ * @brief Prepare a new experiment directory without executing navigation estimation.
+ * @param config Validated effective configuration.
+ * @throws std::exception If hashing, directory creation or metadata writing fails.
+ * @note Existing directories are never overwritten. Failure marking is best effort.
+ */
+void prepare_experiment(const ExperimentConfig& config) {
+    const auto inputs = inspect_inputs(config);
+    const auto& directory = config.output_directory;
+    if (std::filesystem::exists(directory)) {
+        throw std::runtime_error("Run directory already exists: " + directory.string());
+    }
+    std::filesystem::create_directories(directory.parent_path());
+    if (!std::filesystem::create_directory(directory)) {
+        throw std::runtime_error("Cannot reserve run directory: " + directory.string());
+    }
+
+    Json manifest{{"manifest_schema_version", 1}, {"run_id", directory.filename().string()},
+                  {"status", "preparing"}, {"start_unix_ms", unix_ms()},
+                  {"build", build_identity()}, {"algorithm_executed", false},
+                  {"experiment_fingerprint", experiment_fingerprint(config, inputs)},
+                  {"inputs", Json::array()}};
+    for (const auto& input : inputs) {
+        manifest["inputs"].push_back(input_json(input, true));
+    }
+    try {
+        write_json(directory / "manifest.json", manifest);
+        std::ofstream stream(directory / "run.log", std::ios::binary);
+        if (!stream) {
+            throw std::runtime_error("Cannot open run log");
+        }
+        Logger logger(stream, config.log_level);
+        logger.write(LogLevel::Info, "experiment", "Preparing experiment metadata");
+        write_json(directory / "config.yaml", effective_config(config));
+        logger.write(LogLevel::Info, "experiment", "Prepared; no navigation solver executed");
+        stream.close();
+        if (!stream) {
+            throw std::runtime_error("Cannot finalize run log");
+        }
+        manifest["status"] = "prepared";
+        manifest["end_unix_ms"] = unix_ms();
+        write_json(directory / "manifest.json", manifest);
+    } catch (const std::exception& error) {
+        manifest["status"] = "failed";
+        manifest["error"] = error.what();
+        manifest["end_unix_ms"] = unix_ms();
+        try {
+            write_json(directory / "manifest.json", manifest);
+        } catch (...) {
+            /* Preserve the original failure if metadata storage is unavailable. */
+        }
+        throw;
+    }
+}
+
+}

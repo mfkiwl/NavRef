@@ -54,3 +54,19 @@ if(BUILD_TESTING)
     )
     FetchContent_MakeAvailable(googletest)
 endif()
+
+# Header-only dependencies for experiment provenance and structured output.
+set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
+set(JSON_Install OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(nlohmann_json
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG 9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03
+)
+FetchContent_Declare(picosha2
+    GIT_REPOSITORY https://github.com/okdshin/PicoSHA2.git
+    GIT_TAG 161cb3fc4170fa7a3eca9e582cebd27cc4d1fe29
+    SOURCE_SUBDIR navref_header_only
+)
+FetchContent_MakeAvailable(nlohmann_json picosha2)
+add_library(navref_picosha2 INTERFACE)
+target_include_directories(navref_picosha2 SYSTEM INTERFACE "${picosha2_SOURCE_DIR}")

@@ -33,8 +33,51 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
     target_compile_options(navref_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+# This is a configure-time provenance snapshot, not an exact source fingerprint.
+set(NAVREF_GIT_REVISION "unknown")
+set(NAVREF_GIT_DIRTY "unknown")
+find_package(Git QUIET)
+if(Git_FOUND)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        OUTPUT_VARIABLE git_revision OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE git_result ERROR_QUIET)
+    if(git_result EQUAL 0 AND git_revision MATCHES "^[0-9a-f]+$")
+        set(NAVREF_GIT_REVISION "${git_revision}")
+        execute_process(COMMAND "${GIT_EXECUTABLE}" status --porcelain
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+            OUTPUT_VARIABLE git_status OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE status_result ERROR_QUIET)
+        if(status_result EQUAL 0)
+            if(git_status STREQUAL "")
+                set(NAVREF_GIT_DIRTY "false")
+            else()
+                set(NAVREF_GIT_DIRTY "true")
+            endif()
+        endif()
+    endif()
+endif()
+
+add_library(navref_experiment STATIC
+    src/experiment/config.cpp
+    src/experiment/logger.cpp
+    src/experiment/manifest.cpp
+)
+target_link_libraries(navref_experiment PUBLIC navref_core
+    PRIVATE yaml-cpp::yaml-cpp nlohmann_json::nlohmann_json navref_picosha2)
+target_compile_definitions(navref_experiment PRIVATE
+    NAVREF_GIT_REVISION="${NAVREF_GIT_REVISION}"
+    NAVREF_GIT_DIRTY="${NAVREF_GIT_DIRTY}"
+    NAVREF_COMPILER="${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}"
+    NAVREF_PLATFORM="${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}"
+    NAVREF_BUILD_TYPE="$<CONFIG>"
+)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+    target_compile_options(navref_experiment PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 add_executable(navref apps/navref.cpp)
-target_link_libraries(navref PRIVATE navref_core CLI11::CLI11 fmt::fmt)
+target_link_libraries(navref PRIVATE navref_experiment CLI11::CLI11 fmt::fmt)
 
 if(BUILD_TESTING)
     add_executable(navref_tests
@@ -44,9 +87,11 @@ if(BUILD_TESTING)
         tests/math/atlas_test.cpp
         tests/math/so3_test.cpp
         tests/math/nav_state_test.cpp
+        tests/experiment/experiment_test.cpp
     )
-    target_link_libraries(navref_tests PRIVATE navref_core GTest::gtest_main fmt::fmt yaml-cpp::yaml-cpp)
+    target_link_libraries(navref_tests PRIVATE navref_experiment GTest::gtest_main fmt::fmt yaml-cpp::yaml-cpp nlohmann_json::nlohmann_json)
     include(GoogleTest)
     gtest_discover_tests(navref_tests)
     add_test(NAME cli_version COMMAND navref --version)
+    add_test(NAME cli_prepare_help COMMAND navref prepare --help)
 endif()
