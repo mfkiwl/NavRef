@@ -4,7 +4,7 @@
 
 NavRef aims to generate ground-truth-grade reference trajectories from native GNSS and inertial measurements recorded by the u-blox ZED-F9K module, using off-receiver tightly coupled sensor fusion, carrier-phase positioning, and offline smoothing.
 
-The project is at an early design stage. Reference trajectory accuracy must be validated against an independent reference system before the results can be treated as ground truth.
+The project is in Phase 0 (engineering infrastructure). Navigation algorithms are not implemented yet. Reference trajectory accuracy must be validated against an independent reference system before the results can be treated as ground truth.
 
 ## Programming language and tooling
 
@@ -17,7 +17,20 @@ The project is at an early design stage. Reference trajectory accuracy must be v
   - Integer ambiguity resolution: refer to the mLAMBDA implementation in RTKLIB.
   - Ceres Solver or GTSAM: candidates for batch smoothing and factor graph optimization.
 - Python: NumPy, SciPy, and Matplotlib for validation, visualization, and comparison against reference solutions.
-- CI: GitHub Actions. Target Ubuntu 24.04 and macOS 14 (Apple Silicon) for compilation and testing.
+- CI: GitHub Actions. Target Ubuntu 24.04 and macOS 15 (Apple Silicon; macOS 14 hosted runners retired) for compilation and testing.
+
+## Build and smoke tests
+
+Requirements: CMake 3.24+, Ninja, Git, a C++17 compiler, and network access to fetch dependencies on the first configure. Use GCC/Clang on WSL or Apple Clang on macOS. The presets are shared across both platforms.
+
+```bash
+cmake --preset debug
+cmake --build --preset debug
+ctest --preset debug
+./build/debug/navref --version
+```
+
+Use the `release` preset for optimized builds. The CLI currently exposes only help and version; navigation and experiment commands will be added with their implementations. Dependencies are selected by fixed release tags; exact commit hashes and license obligations should be checked before distribution.
 
 ## Data flow
 

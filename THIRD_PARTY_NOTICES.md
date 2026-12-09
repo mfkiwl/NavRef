@@ -2,7 +2,15 @@
 
 NavRef's original code is distributed under the BSD 3-Clause License. Third-party dependencies and any incorporated source code retain their original licenses and copyright notices.
 
-No third-party source code has been incorporated at this initialization stage. The libraries listed below are planned or optional dependencies, not a finalized dependency manifest.
+Phase 0 fetches the following pinned release tags at configure time; no third-party source is vendored in this repository. The remaining dependencies are planned or optional. Verify upstream notices and transitive dependencies before redistribution.
+
+| Dependency | Release tag | License (upstream) |
+| --- | --- | --- |
+| Eigen | 3.4.0 | MPL-2.0 (MPL-only mode enabled) |
+| fmt | 11.1.4 | MIT |
+| CLI11 | v2.5.0 | BSD-3-Clause |
+| yaml-cpp | 0.8.0 | MIT |
+| GoogleTest | v1.16.0 | BSD-3-Clause |
 
 | Dependency | Intended use | Upstream |
 | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Naming Convention and Coding Style
 
-Status: draft v0.1 — proposed for review. Names in the candidate glossary are not final APIs. Select concrete identifiers as each module is implemented.
+Status: accepted design v0.1. Names in the candidate glossary are not final APIs. Select concrete identifiers as each module is implemented.
 
 ## 1. Naming philosophy
 
