@@ -1,6 +1,6 @@
 # NavRef Mathematical Reference
 
-Living theoretical reference — v0.6. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
+Living theoretical reference — v0.7. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
 
 ## 1. Notation and time
 
@@ -36,6 +36,51 @@ z_m=(1-\eta)z_0+\eta z_1.
 $$
 
 The two subinterval durations sum to the original duration. For a piecewise linear rate, trapezoidal integration conserves its integral under this split. This does not imply that finite rotations commute or that discrete sample errors in the two segments are independent. Interval-average or integrated measurements require different semantics. See [data pipeline](data-pipeline.md).
+
+### Atlas coordinate transformations (Phase 0.4)
+
+Atlas uses the WGS84 reference ellipsoid: semi-major axis $a=6378137$ m, inverse flattening $1/f=298.257223563$, $b=a(1-f)$, $e^2=f(2-f)$. The nominal WGS84 Earth rotation and gravitational parameter constants are $7.292115\times10^{-5}$ rad/s and $3.986004418\times10^{14}$ m cubed/s squared; constellation-specific orbit models may require their own constants. Reference: NGA WGS 84 defining parameters. No geoid model or realization/epoch transformation is implied.
+
+For geodetic latitude $\phi$, longitude $\lambda$ and ellipsoidal height $h$,
+
+$
+N(\phi)=\frac{a}{\sqrt{1-e^2\sin^2\phi}},\qquad
+r^e=\begin{bmatrix}
+(N+h)\cos\phi\cos\lambda\\
+(N+h)\cos\phi\sin\lambda\\
+(N(1-e^2)+h)\sin\phi
+\end{bmatrix}.
+$
+
+The inverse uses $p=\operatorname{hypot}(x,y)$, $\lambda=\operatorname{atan2}(y,x)$ and solves
+
+$
+\phi=\operatorname{atan2}(z+e^2N(\phi)\sin\phi,p).
+$
+
+This follows by eliminating $h$ from the forward equations. Initialize with $\operatorname{atan2}(z,p(1-e^2))$, iterate at most 30 times, and require a latitude change at most $10^{-14}$ radians. Recover height by projecting onto the ellipsoid normal, avoiding division by cosine near the poles:
+
+$
+h=p\cos\phi+z\sin\phi-a\sqrt{1-e^2\sin^2\phi}.
+$
+
+On the exact polar axis use latitude plus/minus pi/2, longitude zero (arbitrary), and height $|z|-b$. Reject inverse inputs with radius below $a/2$ or non-finite radius; deep interior geodesy is not supported. Forward conversion accepts finite canonical angles and finite heights but is not claimed globally invertible for deeply negative heights. These routines target navigation-scale inputs, not arbitrary extreme floating-point magnitudes.
+
+At an explicit geodetic origin $r_0^e$,
+
+$
+R_e^u=
+\begin{bmatrix}
+-\sin\lambda&\cos\lambda&0\\
+-\sin\phi\cos\lambda&-\sin\phi\sin\lambda&\cos\phi\\
+\cos\phi\cos\lambda&\cos\phi\sin\lambda&\sin\phi
+\end{bmatrix},\qquad
+R_e^n=\begin{bmatrix}0&1&0\\1&0&0\\0&0&-1\end{bmatrix}R_e^u.
+$
+
+Local position is $r^u=R_e^u(r^e-r_0^e)$; its inverse is $r^e=r_0^e+(R_e^u)^Tr^u$. For a free vector such as velocity, apply only the rotation, without translation. A fixed local frame is not a moving navigation frame; no transport-rate term is implemented here. At a pole the explicitly supplied origin longitude defines the local axes.
+
+Code: atlas.hpp, atlas.cpp, physical_constants.hpp. Tests: atlas_test.cpp (equator/poles, round trips, local-frame orientation and rejection of invalid inputs).
 
 ## 2. SO(3) and state manifold
 
@@ -76,6 +121,39 @@ J_r(\phi)=I-\frac{1-\cos\theta}{\theta^2}A+
 $$
 
 Use a series near zero. This follows from the first-order identity $\operatorname{Exp}(\phi+\epsilon)\approx\operatorname{Exp}(\phi)\operatorname{Exp}(J_r(\phi)\epsilon)$.
+
+### SO(3) implementation (Phase 0.4)
+
+For $\theta=\|\phi\|$, the Hamilton quaternion exponential is
+
+$
+q(\phi)=\left(\cos(\theta/2),\frac{\sin(\theta/2)}{\theta}\phi\right).
+$
+
+For $\theta<10^{-4}$ rad evaluate the scalar part and vector coefficient with fourth-order Taylor expansions: $1-\theta^2/8+\theta^4/384$ and $1/2-\theta^2/48+\theta^4/3840$. Normalize the result. For logarithm, choose the equivalent quaternion sign with nonnegative scalar part; at exact zero scalar choose a lexicographically positive vector part. With $s=\|q_v\|$,
+
+$
+\operatorname{Log}(q)=2\operatorname{atan2}(s,q_w)q_v/s.
+$
+
+Use $2q_v$ for $s<10^{-12}$. The principal logarithm is discontinuous across the pi branch cut; tests do not assume global differentiability there. Reject nonfinite quaternions or norm deviations greater than $10^{-10}$; normalize only accepted small drift. This is a numerical input policy, not a sensor accuracy threshold.
+
+For the right Jacobian use the series coefficients $1/2-\theta^2/24+\theta^4/720$ and $1/6-\theta^2/120+\theta^4/5040$ multiplying $-A$ and $A^2$ below $10^{-4}$ radians. Otherwise use the unit-axis skew matrix $B=A/\theta$ and
+
+$
+J_r=I-\frac{2\sin^2(\theta/2)}{\theta}B+
+\left(1-\frac{\sin\theta}{\theta}\right)B^2.
+$
+
+This avoids forming a large squared rotation-vector matrix and reduces cancellation in the first coefficient. NavState boxplus/boxminus implement the product manifold with the accepted 15D ordering; default construction is a numerical placeholder, not a valid navigation fix. The reset Jacobian is identity except for the attitude right-Jacobian block, and can be used to transform all cross-covariance blocks.
+
+The central-difference helper accepts a separate positive step in each tangent coordinate, with units and scale chosen by the caller. Very small steps can be lost to finite precision in large ECEF coordinates; check convergence over multiple step sizes. It does not silently assume differentiability at branch cuts or validity boundaries.
+
+Code: so3.cpp, nav_state.cpp, numerical.cpp. Tests: so3_test.cpp, nav_state_test.cpp (including right Jacobian central differences and the lever-arm attitude Jacobian). No full INS propagation or ESKF is implemented.
+
+### Covariance diagnostics
+
+The diagnostic checks $\max_{ij}|P_{ij}-P_{ji}|$ against an absolute plus relative tolerance scaled by the largest coefficient magnitude. The minimum eigenvalue is computed from $(P+P^T)/2$ for diagnostics only, with a separate tolerance scaled by the largest absolute eigenvalue. The PSD flag requires both accepted symmetry and minimum eigenvalue at least minus the tolerance. Singular PSD is allowed; asymmetry or indefiniteness is reported, never repaired. Covariances mixing physical units should be rescaled by a physically meaningful coordinate scaling before interpreting global numerical tolerances. Tests include singular, indefinite and asymmetric examples.
 
 ## 3. ECEF inertial mechanization
 

@@ -44,3 +44,7 @@ Store filtered/predicted nominal states, covariances, transition/cross-covarianc
 ## Deferred implementation decisions
 
 Exact gravity model, integration fidelity, initialization, IMU noise, actual F9K axes/mounting, GNSS signal-specific models and final expressive naming remain to be specified. Accepted conventions are not evidence of a validated implementation.
+
+## Phase 0.4 implementation notes
+
+Atlas (`navref::atlas`) implements WGS84 geodetic/ECEF and fixed local ENU/NED transforms. SO(3) uses Eigen Hamilton quaternions, principal log and right-local perturbations. `NavState` and `InsErrorState` implement the fixed 15D manifold; `error_reset_jacobian` is a local reset map, not a full filter. The covariance inspector reports symmetry/PSD without modifying inputs; numerical Jacobians use per-coordinate central steps. See Mathematical Reference Sections 1–2 for numerical policies and tests. Gravity, lever-arm production models, initialization, propagation and the complete ESKF remain deferred.

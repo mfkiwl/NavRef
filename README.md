@@ -13,7 +13,7 @@ The project is in Phase 0 (engineering infrastructure). Navigation algorithms ar
 - Build: CMake and CMakePresets. Pin dependency versions through FetchContent to ensure consistent dependencies on WSL and macOS. Common dependencies include Eigen, fmt, CLI11, yaml-cpp, and GoogleTest.
 - Math:
   - Eigen 3.4: use fixed-size matrices for the 15–21 dimensional INS error-state blocks and dynamic matrices for blocks whose size varies with satellite count or ambiguity states.
-  - Attitude representation and error: SO(3), using either an in-house implementation or Sophus.
+  - Attitude representation and error: in-house SO(3) primitives using Eigen Hamilton quaternions.
   - Integer ambiguity resolution: refer to the mLAMBDA implementation in RTKLIB.
   - Ceres Solver or GTSAM: candidates for batch smoothing and factor graph optimization.
 - Python: NumPy, SciPy, and Matplotlib for validation, visualization, and comparison against reference solutions.
@@ -37,7 +37,10 @@ Use the `release` preset for optimized builds. The CLI currently exposes only he
 - Exact GPST integer-nanosecond time and full GPS week/TOW conversion.
 - Chronos affine clock mapping primitive (calibrated segment only).
 - Satellite/signal identities, a partial nominal-frequency catalog, and GNSS/IMU observation types.
-- Unit tests for time arithmetic, clock mapping, signal identity and observation validity.
+- Atlas WGS84 geodetic/ECEF and fixed local ENU/NED coordinate transformations.
+- SO(3) exponential/logarithm, right Jacobian and 15D INS state manifold operations.
+- Numerical Jacobian and covariance inspection utilities, with no automatic covariance repair.
+- Unit tests for the foundational data types, coordinate transformations, manifold operations and numerical diagnostics.
 
 No UBX/RINEX parser, clock calibration, INS propagation or navigation solver is implemented yet.
 

@@ -19,6 +19,10 @@ add_library(navref_core STATIC
     src/core/gnss_time.cpp
     src/core/chronos_clock_mapper.cpp
     src/core/signal_id.cpp
+    src/core/nav_state.cpp
+    src/math/atlas.cpp
+    src/math/so3.cpp
+    src/math/numerical.cpp
 )
 target_compile_features(navref_core PUBLIC cxx_std_17)
 target_include_directories(navref_core PUBLIC "${PROJECT_SOURCE_DIR}/include")
@@ -37,6 +41,9 @@ if(BUILD_TESTING)
         tests/core/smoke_test.cpp
         tests/core/gnss_time_test.cpp
         tests/core/observations_test.cpp
+        tests/math/atlas_test.cpp
+        tests/math/so3_test.cpp
+        tests/math/nav_state_test.cpp
     )
     target_link_libraries(navref_tests PRIVATE navref_core GTest::gtest_main fmt::fmt yaml-cpp::yaml-cpp)
     include(GoogleTest)
