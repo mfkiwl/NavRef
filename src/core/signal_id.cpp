@@ -20,7 +20,6 @@ constexpr CatalogEntry kCatalog[] = {
     {SignalId::GalileoE5bI, {Constellation::Galileo, "7I", 1207140000.0, 0.0}},
     {SignalId::GalileoE5bQ, {Constellation::Galileo, "7Q", 1207140000.0, 0.0}},
     {SignalId::BeidouB1I, {Constellation::Beidou, "2I", 1561098000.0, 0.0}},
-    {SignalId::BeidouB2I, {Constellation::Beidou, "7I", 1207140000.0, 0.0}},
     {SignalId::BeidouB1CData, {Constellation::Beidou, "1D", 1575420000.0, 0.0}},
     {SignalId::BeidouB1CPilot, {Constellation::Beidou, "1P", 1575420000.0, 0.0}},
     {SignalId::GlonassG1Ca, {Constellation::Glonass, "1C", 1602000000.0, 562500.0}},
@@ -29,8 +28,8 @@ constexpr CatalogEntry kCatalog[] = {
     {SignalId::GalileoE5aI, {Constellation::Galileo, "5I", 1176450000.0, 0.0}},
     {SignalId::GalileoE5aQ, {Constellation::Galileo, "5Q", 1176450000.0, 0.0}},
     {SignalId::BeidouB3I, {Constellation::Beidou, "6I", 1268520000.0, 0.0}},
-    {SignalId::BeidouB2aI, {Constellation::Beidou, "5D", 1176450000.0, 0.0}},
-    {SignalId::BeidouB2aQ, {Constellation::Beidou, "5P", 1176450000.0, 0.0}},
+    {SignalId::BeidouB2aData, {Constellation::Beidou, "5D", 1176450000.0, 0.0}},
+    {SignalId::BeidouB2aPilot, {Constellation::Beidou, "5P", 1176450000.0, 0.0}},
     {SignalId::QzssL5I, {Constellation::Qzss, "5I", 1176450000.0, 0.0}},
     {SignalId::QzssL5Q, {Constellation::Qzss, "5Q", 1176450000.0, 0.0}},
 };

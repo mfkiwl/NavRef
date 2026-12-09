@@ -33,13 +33,15 @@ enum class SignalId {
     Unknown,
     GpsL1Ca, GpsL2Cm, GpsL2Cl, GpsL5I, GpsL5Q,
     GalileoE1B, GalileoE1C, GalileoE5bI, GalileoE5bQ,
-    BeidouB1I, BeidouB2I, BeidouB1CData, BeidouB1CPilot,
+    BeidouB1I,
+    // Value 11 was used by the removed legacy BeiDou B2I signal; do not reuse it.
+    BeidouB1CData = 12, BeidouB1CPilot,
     GlonassG1Ca, GlonassG2Ca,
     QzssL1Ca,
     // Append entries to retain existing enumerator values.
     GalileoE5aI, GalileoE5aQ,
     BeidouB3I,
-    BeidouB2aI, BeidouB2aQ, // I = data (5D), Q = pilot (5P)
+    BeidouB2aData, BeidouB2aPilot, // RINEX 5D / 5P
     QzssL5I, QzssL5Q
 };
 

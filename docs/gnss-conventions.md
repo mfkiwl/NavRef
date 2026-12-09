@@ -51,16 +51,16 @@ The initial `SignalId` catalog uses constellation-specific RINEX suffixes, with 
 
 ### Extended signal catalog
 
-The catalog additionally supports the following separate signal identities. BeiDou B2a uses I/Q in the C++ identifiers (I = data, Q = pilot), with the RINEX 4.02 D/P tracking suffixes. Ordinary QZSS L5 is distinct from L5S.
+The catalog additionally supports the following separate signal identities. BeiDou B2a uses Data/Pilot in C++ identifiers, matching the RINEX 4.02 D/P tracking suffixes. Legacy BeiDou B2I (7I) is deliberately excluded from the supported catalog; its former enum value is reserved and must not be reinterpreted as another signal. Ordinary QZSS L5 is distinct from L5S.
 
 | SignalId | Nominal frequency (MHz) | RINEX suffix |
 | --- | ---: | --- |
 | `GalileoE5aI` | 1176.45 | 5I |
 | `GalileoE5aQ` | 1176.45 | 5Q |
 | `BeidouB3I` | 1268.52 | 6I |
-| `BeidouB2aI` | 1176.45 | 5D |
-| `BeidouB2aQ` | 1176.45 | 5P |
+| `BeidouB2aData` | 1176.45 | 5D |
+| `BeidouB2aPilot` | 1176.45 | 5P |
 | `QzssL5I` | 1176.45 | 5I |
 | `QzssL5Q` | 1176.45 | 5Q |
 
-The signal catalog now has 23 known signal identities, excluding Unknown. These additions do not imply receiver hardware support, decoder support or navigation algorithm support. Tests cover each new signal's identity, forward/reverse RINEX mapping, frequency, wavelength, channel handling and observation compatibility.
+The signal catalog now has 22 known signal identities, excluding Unknown. These additions do not imply receiver hardware support, decoder support or navigation algorithm support. Tests cover each new signal's identity, forward/reverse RINEX mapping, frequency, wavelength, channel handling and observation compatibility.

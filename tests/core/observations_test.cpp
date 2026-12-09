@@ -40,8 +40,8 @@ TEST(SignalCatalog, ExtendedSignalsRoundTripWithNominalFrequencies) {
         {SignalId::GalileoE5aI, Constellation::Galileo, "5I", 1176450000.0},
         {SignalId::GalileoE5aQ, Constellation::Galileo, "5Q", 1176450000.0},
         {SignalId::BeidouB3I, Constellation::Beidou, "6I", 1268520000.0},
-        {SignalId::BeidouB2aI, Constellation::Beidou, "5D", 1176450000.0},
-        {SignalId::BeidouB2aQ, Constellation::Beidou, "5P", 1176450000.0},
+        {SignalId::BeidouB2aData, Constellation::Beidou, "5D", 1176450000.0},
+        {SignalId::BeidouB2aPilot, Constellation::Beidou, "5P", 1176450000.0},
         {SignalId::QzssL5I, Constellation::Qzss, "5I", 1176450000.0},
         {SignalId::QzssL5Q, Constellation::Qzss, "5Q", 1176450000.0},
     };
@@ -71,13 +71,29 @@ TEST(SignalCatalog, ExtendedSignalsRoundTripWithNominalFrequencies) {
 }
 
 TEST(SignalCatalog, B2aDataAndPilotUseDistinctRinexCodes) {
-    EXPECT_NE(SignalId::BeidouB2aI, SignalId::BeidouB2aQ);
-    EXPECT_EQ(signal_from_rinex(Constellation::Beidou, "5D"), SignalId::BeidouB2aI);
-    EXPECT_EQ(signal_from_rinex(Constellation::Beidou, "5P"), SignalId::BeidouB2aQ);
+    EXPECT_NE(SignalId::BeidouB2aData, SignalId::BeidouB2aPilot);
+    EXPECT_EQ(signal_from_rinex(Constellation::Beidou, "5D"), SignalId::BeidouB2aData);
+    EXPECT_EQ(signal_from_rinex(Constellation::Beidou, "5P"), SignalId::BeidouB2aPilot);
     EXPECT_FALSE(signal_from_rinex(Constellation::Beidou, "5I"));
     EXPECT_FALSE(signal_from_rinex(Constellation::Beidou, "5Q"));
     EXPECT_EQ(signal_from_rinex(Constellation::Galileo, "5I"), SignalId::GalileoE5aI);
     EXPECT_EQ(signal_from_rinex(Constellation::Qzss, "5I"), SignalId::QzssL5I);
+}
+
+TEST(SignalCatalog, RemovedLegacyBeidouB2iIsNotRecognized) {
+    EXPECT_FALSE(signal_from_rinex(Constellation::Beidou, "7I"));
+    // Do not reinterpret the removed enumerator as a different signal.
+    const auto removed_signal = static_cast<SignalId>(11);
+    EXPECT_FALSE(signal_definition(removed_signal));
+    EXPECT_FALSE(carrier_frequency_hz(removed_signal));
+    EXPECT_FALSE(wavelength_m(removed_signal));
+    // Galileo E5b I remains supported.
+    EXPECT_EQ(signal_from_rinex(Constellation::Galileo, "7I"), SignalId::GalileoE5bI);
+    // Retain the numbering of all remaining signal identities.
+    EXPECT_EQ(static_cast<int>(SignalId::BeidouB1CData), 12);
+    EXPECT_EQ(static_cast<int>(SignalId::BeidouB2aData), 20);
+    EXPECT_EQ(static_cast<int>(SignalId::BeidouB2aPilot), 21);
+    EXPECT_EQ(static_cast<int>(SignalId::QzssL5Q), 23);
 }
 
 TEST(Observations, MissingInvalidAndValidZeroAreDifferent) {
