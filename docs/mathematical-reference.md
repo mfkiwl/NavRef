@@ -1,6 +1,6 @@
 # NavRef Mathematical Reference
 
-Living theoretical reference — v0.4. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
+Living theoretical reference — v0.5. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
 
 ## 1. Notation and time
 
@@ -244,6 +244,8 @@ If GPS is absent, explicitly choose an active reference or estimate observable p
 ### Signal catalog implementation (Phase 0.3)
 
 Nominal carrier frequency is catalogued by constellation, band and tracking code. For GLONASS FDMA, $f=f_0+k\Delta f$, with the initial supported channel range $-7\le k\le6$. G1 uses $f_0=1602$ MHz and $\Delta f=0.5625$ MHz; G2 uses $1246$ MHz and $0.4375$ MHz. A missing or unsupported channel yields no wavelength; CDMA signals reject an extraneous FDMA channel. Use $\lambda=c/f$ with exact SI $c=299792458$ m/s. Code: signal_id.cpp. Tests: observations_test.cpp. Reference: [IGS RINEX 4.02 observation code tables](https://files.igs.org/pub/data/format/rinex_4.02.pdf). The catalog is intentionally partial, and decoder mappings must be verified separately.
+
+Galileo E5a I/Q, BeiDou B2a I/Q, and ordinary QZSS L5 I/Q share the nominal carrier at 1176.45 MHz; BeiDou B3I uses 1268.52 MHz. Equal carrier frequency does not make tracking codes or constellation-specific biases interchangeable. BeiDou B2a I (data) and Q (pilot) map to RINEX suffixes 5D and 5P, respectively. See the [GNSS conventions](gnss-conventions.md#extended-signal-catalog) for the explicit new mappings. Tests: ExtendedSignalsRoundTripWithNominalFrequencies and B2aDataAndPilotUseDistinctRinexCodes in observations_test.cpp.
 
 ### 7.2 Undifferenced, uncombined observation equations
 

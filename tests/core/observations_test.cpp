@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <string_view>
 
 namespace navref {
 namespace {
@@ -26,6 +27,57 @@ TEST(SignalCatalog, GlonassRequiresExplicitValidChannel) {
     EXPECT_FALSE(carrier_frequency_hz(SignalId::GpsL1Ca, 0));
     EXPECT_EQ(carrier_frequency_hz(SignalId::GlonassG1Ca, -7), 1598062500.0);
     EXPECT_EQ(carrier_frequency_hz(SignalId::GlonassG2Ca, 6), 1248625000.0);
+}
+
+TEST(SignalCatalog, ExtendedSignalsRoundTripWithNominalFrequencies) {
+    struct ExpectedSignal {
+        SignalId id;
+        Constellation constellation;
+        std::string_view suffix;
+        double frequency_hz;
+    };
+    const ExpectedSignal expected[] = {
+        {SignalId::GalileoE5aI, Constellation::Galileo, "5I", 1176450000.0},
+        {SignalId::GalileoE5aQ, Constellation::Galileo, "5Q", 1176450000.0},
+        {SignalId::BeidouB3I, Constellation::Beidou, "6I", 1268520000.0},
+        {SignalId::BeidouB2aI, Constellation::Beidou, "5D", 1176450000.0},
+        {SignalId::BeidouB2aQ, Constellation::Beidou, "5P", 1176450000.0},
+        {SignalId::QzssL5I, Constellation::Qzss, "5I", 1176450000.0},
+        {SignalId::QzssL5Q, Constellation::Qzss, "5Q", 1176450000.0},
+    };
+
+    for (const auto& entry : expected) {
+        SCOPED_TRACE(static_cast<int>(entry.id));
+        const auto definition = signal_definition(entry.id);
+        ASSERT_TRUE(definition);
+        EXPECT_EQ(definition->constellation, entry.constellation);
+        EXPECT_EQ(definition->rinex_suffix, entry.suffix);
+        EXPECT_DOUBLE_EQ(definition->base_frequency_hz, entry.frequency_hz);
+        EXPECT_DOUBLE_EQ(definition->channel_spacing_hz, 0.0);
+        EXPECT_EQ(signal_from_rinex(entry.constellation, entry.suffix), entry.id);
+        const auto frequency = carrier_frequency_hz(entry.id);
+        ASSERT_TRUE(frequency);
+        EXPECT_DOUBLE_EQ(*frequency, entry.frequency_hz);
+        const auto wavelength = wavelength_m(entry.id);
+        ASSERT_TRUE(wavelength);
+        EXPECT_NEAR(*wavelength, 299792458.0 / entry.frequency_hz, 1e-12);
+        EXPECT_FALSE(carrier_frequency_hz(entry.id, 0));
+
+        GnssObservation observation;
+        observation.satellite = {entry.constellation, 1};
+        observation.signal = entry.id;
+        EXPECT_TRUE(observation.has_supported_signal());
+    }
+}
+
+TEST(SignalCatalog, B2aDataAndPilotUseDistinctRinexCodes) {
+    EXPECT_NE(SignalId::BeidouB2aI, SignalId::BeidouB2aQ);
+    EXPECT_EQ(signal_from_rinex(Constellation::Beidou, "5D"), SignalId::BeidouB2aI);
+    EXPECT_EQ(signal_from_rinex(Constellation::Beidou, "5P"), SignalId::BeidouB2aQ);
+    EXPECT_FALSE(signal_from_rinex(Constellation::Beidou, "5I"));
+    EXPECT_FALSE(signal_from_rinex(Constellation::Beidou, "5Q"));
+    EXPECT_EQ(signal_from_rinex(Constellation::Galileo, "5I"), SignalId::GalileoE5aI);
+    EXPECT_EQ(signal_from_rinex(Constellation::Qzss, "5I"), SignalId::QzssL5I);
 }
 
 TEST(Observations, MissingInvalidAndValidZeroAreDifferent) {

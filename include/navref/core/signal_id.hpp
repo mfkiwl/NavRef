@@ -35,7 +35,12 @@ enum class SignalId {
     GalileoE1B, GalileoE1C, GalileoE5bI, GalileoE5bQ,
     BeidouB1I, BeidouB2I, BeidouB1CData, BeidouB1CPilot,
     GlonassG1Ca, GlonassG2Ca,
-    QzssL1Ca
+    QzssL1Ca,
+    // Append entries to retain existing enumerator values.
+    GalileoE5aI, GalileoE5aQ,
+    BeidouB3I,
+    BeidouB2aI, BeidouB2aQ, // I = data (5D), Q = pilot (5P)
+    QzssL5I, QzssL5Q
 };
 
 struct SignalDefinition {

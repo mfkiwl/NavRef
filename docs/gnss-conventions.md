@@ -48,3 +48,19 @@ Exact supported signal list, F9K firmware-specific mapping, broadcast ephemeris 
 The initial `SignalId` catalog uses constellation-specific RINEX suffixes, with a limited subset of GPS, Galileo, BeiDou, GLONASS and QZSS signals. GLONASS FDMA requires an explicit channel; unsupported signals return absence, not a guessed frequency. This is not yet a UBX/RINEX decoder or a declaration of end-to-end constellation support. Satellite number validity is structural until the decoder establishes constellation-specific numbering. See `src/core/signal_id.cpp` and `tests/core/observations_test.cpp`.
 
 `GnssEpoch` and `GnssObservation` retain receiver identity, timing provenance, native signal ID when available, independent validity and uncertainty fields, and phase continuity metadata. Tracking arc assignment, receiver-specific flag interpretation, and clock reset handling are deferred to preprocessing.
+
+### Extended signal catalog
+
+The catalog additionally supports the following separate signal identities. BeiDou B2a uses I/Q in the C++ identifiers (I = data, Q = pilot), with the RINEX 4.02 D/P tracking suffixes. Ordinary QZSS L5 is distinct from L5S.
+
+| SignalId | Nominal frequency (MHz) | RINEX suffix |
+| --- | ---: | --- |
+| `GalileoE5aI` | 1176.45 | 5I |
+| `GalileoE5aQ` | 1176.45 | 5Q |
+| `BeidouB3I` | 1268.52 | 6I |
+| `BeidouB2aI` | 1176.45 | 5D |
+| `BeidouB2aQ` | 1176.45 | 5P |
+| `QzssL5I` | 1176.45 | 5I |
+| `QzssL5Q` | 1176.45 | 5Q |
+
+The signal catalog now has 23 known signal identities, excluding Unknown. These additions do not imply receiver hardware support, decoder support or navigation algorithm support. Tests cover each new signal's identity, forward/reverse RINEX mapping, frequency, wavelength, channel handling and observation compatibility.

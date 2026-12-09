@@ -26,6 +26,13 @@ constexpr CatalogEntry kCatalog[] = {
     {SignalId::GlonassG1Ca, {Constellation::Glonass, "1C", 1602000000.0, 562500.0}},
     {SignalId::GlonassG2Ca, {Constellation::Glonass, "2C", 1246000000.0, 437500.0}},
     {SignalId::QzssL1Ca, {Constellation::Qzss, "1C", 1575420000.0, 0.0}},
+    {SignalId::GalileoE5aI, {Constellation::Galileo, "5I", 1176450000.0, 0.0}},
+    {SignalId::GalileoE5aQ, {Constellation::Galileo, "5Q", 1176450000.0, 0.0}},
+    {SignalId::BeidouB3I, {Constellation::Beidou, "6I", 1268520000.0, 0.0}},
+    {SignalId::BeidouB2aI, {Constellation::Beidou, "5D", 1176450000.0, 0.0}},
+    {SignalId::BeidouB2aQ, {Constellation::Beidou, "5P", 1176450000.0, 0.0}},
+    {SignalId::QzssL5I, {Constellation::Qzss, "5I", 1176450000.0, 0.0}},
+    {SignalId::QzssL5Q, {Constellation::Qzss, "5Q", 1176450000.0, 0.0}},
 };
 
 } // namespace
