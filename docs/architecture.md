@@ -1,6 +1,6 @@
 # NavRef Software Architecture
 
-Status: accepted initial architecture (v0.5)
+Status: accepted initial architecture (v0.6)
 
 ## Purpose
 
@@ -128,4 +128,4 @@ Validation and regression tests are required throughout the phases, not only at 
 
 ## Next design decisions
 
-The [offline data pipeline](data-pipeline.md), [coordinate and attitude conventions](navigation-conventions.md), [GNSS observation and signal conventions](gnss-conventions.md), and [estimator interfaces and state management](estimator-state-management.md) are accepted. Next, review the [configuration and experiment protocol](experiment-protocol.md).
+The [offline data pipeline](data-pipeline.md), [coordinate and attitude conventions](navigation-conventions.md), [GNSS observation and signal conventions](gnss-conventions.md), [estimator interfaces and state management](estimator-state-management.md), and [configuration and experiment protocol](experiment-protocol.md) are accepted. Next, review the [naming and coding conventions](coding-conventions.md), then begin Phase 0 infrastructure.
