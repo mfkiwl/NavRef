@@ -1,0 +1,76 @@
+# Naming Convention and Coding Style
+
+Status: draft v0.1 — proposed for review. Names in the candidate glossary are not final APIs. Select concrete identifiers as each module is implemented.
+
+## 1. Naming philosophy
+
+NavRef welcomes expressive, memorable names drawn from literature and mythology. The proposed theme is the Odyssey and related classical Greek literature/mythology: navigation, time, memory, observation and the return to a reference destination. Do not force a literary name onto every symbol or introduce a metaphor without a clear relationship to the responsibility. There is no prescribed identifier-length limit.
+
+Use expressive names primarily for cohesive components, internal workflow objects and meaningful domain concepts. Combine a thematic name with a descriptive suffix where it improves discoverability (e.g., ChronosClockMapper). Mathematical symbols, physical quantities, protocol fields, units, frames, algorithm names, public interchange schemas and CLI commands should retain clear technical semantics. Expressive local variable names are welcome where their meanings are evident; do not sacrifice precision in numerical code.
+
+Keep one canonical name per concept, distinguish similarly named roles, and document non-obvious names in the glossary below. Do not use candidate names as empty directories, placeholder classes or needless wrappers. Avoid names easily confused with dependency APIs. Check naming conflicts and any relevant trademark concerns before public branding; literary references do not establish name availability.
+
+## 2. Candidate glossary
+
+| Name | Potential responsibility | Metaphor |
+| --- | --- | --- |
+| Odyssey | Navigation pipeline / run orchestration | Journey |
+| Chronos | Clock mapping and time synchronization | Time |
+| Hermes | Measurement timeline / event scheduling | Messenger |
+| Atlas | Coordinate and frame transformations | Earth and reference |
+| Ariadne | Semantic state identities and mappings | Thread through a labyrinth |
+| Argus | Observation quality and diagnostics | Watchfulness |
+| Mnemosyne | Filter history | Memory |
+| Penelope | Backward smoothing | Weaving and unweaving |
+| Oracle | Ephemeris provider | Source of predictions |
+| Ithaca | Reference trajectory result | Destination |
+
+All are proposals. Keep established algorithm names such as WLS, ESKF, RTS, LAMBDA and UD identifiable. Prefer descriptive directory names and namespaces at first, and use the glossary for component names. Public data names should not require knowing mythology.
+
+## 3. C++17 conventions
+
+| Entity | Proposed convention | Examples |
+| --- | --- | --- |
+| Namespace | lowercase snake_case | navref, navref::gnss |
+| Type / class / enum | PascalCase | GnssTime, ChronosClockMapper |
+| Function / method | snake_case | map_to_gpst, predict_pseudorange |
+| Local variable / parameter / struct field | snake_case | position_ecef_m, tracking_arc |
+| Private member | trailing underscore | clock_segments_ |
+| Named constant | kPascalCase | kGpsEpoch, kSpeedOfLightMps |
+| Enum value | PascalCase | Float, Fixed, Invalid |
+| File / directory | snake_case | gnss_time.hpp, state_layout.cpp |
+| Build target | descriptive lowercase snake_case | navref_core, navref_tests |
+
+Use .hpp/.cpp for C++ headers and implementation. Prefer #pragma once consistently. Public headers are under include/navref; implementation details stay private when possible. Include what you use; do not use a global using namespace directive in a header.
+
+Use explicit frame and unit suffixes when a type does not already encode them. Short conventional mathematical names (F, H, P, Q, R, K, dt, etc.) are acceptable inside tightly scoped numerical derivations with a clear mapping to the mathematical reference. Use descriptive names at interfaces; avoid a bare x or R where the physical meaning is ambiguous. Distinguish measurement covariance from rotation matrices. Do not encode state indices in multiple modules.
+
+Proposed formatting: clang-format based on LLVM, four-space indentation, 100-column target, no tabs; the formatting configuration will be committed with the build infrastructure. Prefer braces for control flow. Comments explain intent, assumptions and non-obvious numerical decisions rather than restating syntax.
+
+## 4. C++ design
+
+- Prefer value semantics, RAII, standard library containers and const-correctness. Use unique ownership by default; shared ownership only where actually needed. Raw pointers are non-owning when used; prefer references for required inputs.
+- Use strong domain types at critical boundaries (time, satellite/signal identity, frame/units as appropriate); avoid creating a wrapper for every scalar prematurely. Do not encode invalid measurements as zero.
+- Prefer small pure functions, explicit dependencies and composition. Avoid global mutable state, singleton registries, heavy template metaprogramming and virtual hierarchies without a demonstrated need.
+- Use std::optional for legitimate absence; report invalid configuration, corrupt input and numerical failures with explicit context. Use exceptions for unrecoverable setup/I/O errors at controlled boundaries and explicit result/status for expected algorithm-level failure. C++17 has no std::expected; choose a small result type only if needed. Do not swallow failures. CLI maps failures to nonzero exit codes.
+- Eigen: fixed-size blocks where dimensions are constant, dynamic sizes where necessary. Use stable factorizations and solves rather than explicit inverses. Avoid dangling expression references and aliasing; use evaluated temporaries when necessary. Do not enable fast-math or march=native by default.
+- Keep vendor parsers, physical models, state lifecycle, numerical kernels and output adapters separate. No third-party dependency additions without a clear purpose, pinned version and license record.
+
+## 5. Python and configuration
+
+Follow PEP 8 naming for analysis scripts: snake_case functions/variables and PascalCase classes. Use pathlib, explicit integer timestamp handling, clear units and testable functions. Record analysis dependencies and versions; use a reproducible environment as tooling grows. Keep configuration keys and CSV/JSON field names descriptive snake_case with explicit units and schema versions.
+
+## 6. Tests and theory synchronization
+
+Use GoogleTest for C++ and an appropriate Python test framework when required. Organize tests by module; name cases by behavior, not implementation steps. Prefer synthetic fixtures with known mathematical expectations and small approved real-data snippets. Use tolerances justified by the scale and numerical precision, not a single arbitrary epsilon. Add regression tests for fixed bugs.
+
+Each algorithm change that alters math, assumptions, units, signs or numerical approximations must update mathematical-reference.md in the same change. Link non-obvious code to the relevant section and maintain test traceability. Keep engineering design documents and the glossary aligned with implementation.
+
+## 7. Phase 0 implementation sequence (proposed)
+
+1. Minimal CMake project, C++17, pinned dependencies, build presets, format configuration, basic CLI and GoogleTest smoke test.
+2. CI for Ubuntu 24.04 and an available Apple Silicon macOS runner; confirm actual runner label and architecture at implementation time.
+3. Common GPST time, satellite/signal identity and observation types with unit tests.
+4. Minimal configuration validation and diagnostics, then Phase 1 parser and standalone GNSS work.
+
+Only create directories and dependency declarations as needed. Keep commits reviewable. Build and test both configurations before claiming cross-platform support. No build, CI or algorithm implementation is included in this document.
