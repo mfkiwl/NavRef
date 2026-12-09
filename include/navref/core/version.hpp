@@ -6,4 +6,4 @@ namespace navref {
 
 [[nodiscard]] std::string_view version() noexcept;
 
-} // namespace navref
+}

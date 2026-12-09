@@ -8,7 +8,7 @@ struct CatalogEntry {
     SignalDefinition definition;
 };
 
-// RINEX 4.02 observation code tables. Frequencies are nominal Hz.
+/* RINEX 4.02 observation code tables; nominal carrier frequencies in Hz. */
 constexpr CatalogEntry kCatalog[] = {
     {SignalId::GpsL1Ca, {Constellation::Gps, "1C", 1575420000.0, 0.0}},
     {SignalId::GpsL2Cm, {Constellation::Gps, "2S", 1227600000.0, 0.0}},
@@ -34,8 +34,13 @@ constexpr CatalogEntry kCatalog[] = {
     {SignalId::QzssL5Q, {Constellation::Qzss, "5Q", 1176450000.0, 0.0}},
 };
 
-} // namespace
+}
 
+/**
+ * @brief Look up the nominal definition of a supported signal.
+ * @param signal Signal identity.
+ * @return Signal definition or nullopt if unsupported.
+ */
 std::optional<SignalDefinition> signal_definition(SignalId signal) noexcept {
     for (const auto& entry : kCatalog) {
         if (entry.id == signal) {
@@ -45,6 +50,13 @@ std::optional<SignalDefinition> signal_definition(SignalId signal) noexcept {
     return std::nullopt;
 }
 
+/**
+ * @brief Map a constellation-specific RINEX tracking suffix to a signal identity.
+ * @param constellation Constellation associated with the observation.
+ * @param suffix Two-character RINEX frequency/tracking suffix.
+ * @return Matching signal identity or nullopt if unsupported.
+ * @see IGS RINEX 4.02 observation code tables.
+ */
 std::optional<SignalId> signal_from_rinex(Constellation constellation,
                                           std::string_view suffix) noexcept {
     for (const auto& entry : kCatalog) {
@@ -56,6 +68,13 @@ std::optional<SignalId> signal_from_rinex(Constellation constellation,
     return std::nullopt;
 }
 
+/**
+ * @brief Obtain the nominal carrier frequency, including FDMA channel offset.
+ * @param signal Signal identity.
+ * @param frequency_channel FDMA channel in [-7, 6]; absent for CDMA.
+ * @return Frequency in Hz, or nullopt for unsupported or incompatible inputs.
+ * @see docs/mathematical-reference.md, Section 7.
+ */
 std::optional<double> carrier_frequency_hz(SignalId signal,
                                             std::optional<int> frequency_channel) noexcept {
     const auto definition = signal_definition(signal);
@@ -63,7 +82,6 @@ std::optional<double> carrier_frequency_hz(SignalId signal,
         return std::nullopt;
     }
     if (definition->channel_spacing_hz == 0.0) {
-        // Channel numbers must not leak from another signal/decoder.
         return frequency_channel ? std::nullopt
                                  : std::optional<double>{definition->base_frequency_hz};
     }
@@ -73,6 +91,13 @@ std::optional<double> carrier_frequency_hz(SignalId signal,
     return definition->base_frequency_hz + *frequency_channel * definition->channel_spacing_hz;
 }
 
+/**
+ * @brief Calculate nominal carrier wavelength from the signal frequency.
+ * @param signal Signal identity.
+ * @param frequency_channel FDMA channel when required; absent for CDMA.
+ * @return Wavelength in meters, or nullopt when the frequency is unavailable.
+ * @see docs/mathematical-reference.md, Section 7.
+ */
 std::optional<double> wavelength_m(SignalId signal, std::optional<int> frequency_channel) noexcept {
     const auto frequency = carrier_frequency_hz(signal, frequency_channel);
     if (!frequency) {
@@ -81,4 +106,4 @@ std::optional<double> wavelength_m(SignalId signal, std::optional<int> frequency
     return kSpeedOfLightMps / *frequency;
 }
 
-} // namespace navref
+}

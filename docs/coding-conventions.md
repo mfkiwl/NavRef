@@ -1,6 +1,6 @@
 # Naming Convention and Coding Style
 
-Status: accepted design v0.1. Names in the candidate glossary are not final APIs. Select concrete identifiers as each module is implemented.
+Status: accepted design v0.2. Names in the candidate glossary are not final APIs. Select concrete identifiers as each module is implemented.
 
 ## 1. Naming philosophy
 
@@ -45,7 +45,7 @@ Use .hpp/.cpp for C++ headers and implementation. Prefer #pragma once consistent
 
 Use explicit frame and unit suffixes when a type does not already encode them. Short conventional mathematical names (F, H, P, Q, R, K, dt, etc.) are acceptable inside tightly scoped numerical derivations with a clear mapping to the mathematical reference. Use descriptive names at interfaces; avoid a bare x or R where the physical meaning is ambiguous. Distinguish measurement covariance from rotation matrices. Do not encode state indices in multiple modules.
 
-Proposed formatting: clang-format based on LLVM, four-space indentation, 100-column target, no tabs; the formatting configuration will be committed with the build infrastructure. Prefer braces for control flow. Comments explain intent, assumptions and non-obvious numerical decisions rather than restating syntax.
+Proposed formatting: clang-format based on LLVM, four-space indentation, 100-column target, no tabs; the formatting configuration will be committed with the build infrastructure. Prefer braces for control flow. Comment requirements are defined in Section 5.
 
 ## 4. C++ design
 
@@ -56,17 +56,37 @@ Proposed formatting: clang-format based on LLVM, four-space indentation, 100-col
 - Eigen: fixed-size blocks where dimensions are constant, dynamic sizes where necessary. Use stable factorizations and solves rather than explicit inverses. Avoid dangling expression references and aliasing; use evaluated temporaries when necessary. Do not enable fast-math or march=native by default.
 - Keep vendor parsers, physical models, state lifecycle, numerical kernels and output adapters separate. No third-party dependency additions without a clear purpose, pinned version and license record.
 
-## 5. Python and configuration
+## 5. Documentation and comment policy
+
+### Function-level documentation
+
+Every explicitly defined named C++ function must have a Doxygen block immediately before its definition, including public/private functions, constructors, destructors, operators, templates and inline definitions. Document test cases as well. For declarations separated from definitions, keep the authoritative function documentation at the definition; avoid duplicate blocks. Trivial anonymous callbacks need not have independent Doxygen blocks; document non-obvious callback contracts where necessary.
+
+Use English documentation. Include @brief for purpose, @param for each parameter (meaning, units, frame and constraints where applicable), and @return for non-void return values. Constructors, destructors and void functions do not need a fictitious return description. Use @tparam, @details, @pre, @post, @throws, @note, @warning and @see when relevant. Identify output/reference parameters and side effects as appropriate. There is no prescribed length limit for function documentation.
+
+### Implementation comments
+
+Prefer self-explanatory identifiers, types and structure. Beyond required Doxygen documentation, avoid comments that repeat the code. Add concise ordinary comments only when similar names invite confusion or non-obvious internal constraints, numerical choices, frame conventions, protocol requirements or boundary conditions need explanation.
+
+Do not put literary backstories, development diaries, experiment records, benchmark data or extended supporting discussions in core source. Record those in GitHub Issues, experiment artifacts or design documents as appropriate. Maintain full mathematical derivations in mathematical-reference.md and use @see to reference them. Keep all documentation current when the implementation changes.
+
+### Comment syntax
+
+Use block comments exclusively in NavRef-owned C++ code: ordinary comments use `/* ... */`, and Doxygen documentation uses `/** ... */`. Do not use line-comment syntax (`//`, `///`, or `//!`), including trailing namespace comments. This does not prohibit those characters in string literals or URLs. For languages and formats where C-style comments are invalid (e.g., Python, CMake, YAML), use native syntax. Do not rewrite third-party source or required license notices.
+
+Configure clang-format with FixNamespaceComments: false to prevent automatic insertion of line comments.
+
+## 6. Python and configuration
 
 Follow PEP 8 naming for analysis scripts: snake_case functions/variables and PascalCase classes. Use pathlib, explicit integer timestamp handling, clear units and testable functions. Record analysis dependencies and versions; use a reproducible environment as tooling grows. Keep configuration keys and CSV/JSON field names descriptive snake_case with explicit units and schema versions.
 
-## 6. Tests and theory synchronization
+## 7. Tests and theory synchronization
 
 Use GoogleTest for C++ and an appropriate Python test framework when required. Organize tests by module; name cases by behavior, not implementation steps. Prefer synthetic fixtures with known mathematical expectations and small approved real-data snippets. Use tolerances justified by the scale and numerical precision, not a single arbitrary epsilon. Add regression tests for fixed bugs.
 
 Each algorithm change that alters math, assumptions, units, signs or numerical approximations must update mathematical-reference.md in the same change. Link non-obvious code to the relevant section and maintain test traceability. Keep engineering design documents and the glossary aligned with implementation.
 
-## 7. Phase 0 implementation sequence (proposed)
+## 8. Phase 0 implementation sequence (proposed)
 
 1. Minimal CMake project, C++17, pinned dependencies, build presets, format configuration, basic CLI and GoogleTest smoke test.
 2. CI for Ubuntu 24.04 and an available Apple Silicon macOS runner; confirm actual runner label and architecture at implementation time.

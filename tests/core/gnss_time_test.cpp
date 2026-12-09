@@ -9,6 +9,9 @@
 namespace navref {
 namespace {
 
+/**
+ * @brief Verify gps Epoch And Week Boundary.
+ */
 TEST(GnssTime, GpsEpochAndWeekBoundary) {
     const auto epoch = GnssTime::from_week_tow(0, 0);
     EXPECT_EQ(epoch.gpst_ns(), 0);
@@ -21,6 +24,9 @@ TEST(GnssTime, GpsEpochAndWeekBoundary) {
     EXPECT_DOUBLE_EQ(after.difference_seconds(before), 1e-9);
 }
 
+/**
+ * @brief Verify negative Time Uses Canonical Week.
+ */
 TEST(GnssTime, NegativeTimeUsesCanonicalWeek) {
     const auto time = GnssTime::from_gpst_ns(-1);
     EXPECT_EQ(time.week_tow().week, -1);
@@ -28,6 +34,9 @@ TEST(GnssTime, NegativeTimeUsesCanonicalWeek) {
     EXPECT_EQ(GnssTime::from_week_tow(-1, kNanosecondsPerGpsWeek - 1), time);
 }
 
+/**
+ * @brief Verify extreme Values Round Trip And Reject Overflow.
+ */
 TEST(GnssTime, ExtremeValuesRoundTripAndRejectOverflow) {
     const auto minimum = GnssTime::from_gpst_ns(std::numeric_limits<std::int64_t>::min());
     const auto maximum = GnssTime::from_gpst_ns(std::numeric_limits<std::int64_t>::max());
@@ -45,6 +54,9 @@ TEST(GnssTime, ExtremeValuesRoundTripAndRejectOverflow) {
                  std::overflow_error);
 }
 
+/**
+ * @brief Verify affine Mapping Preserves Absolute Integer Time.
+ */
 TEST(ChronosClockMapper, AffineMappingPreservesAbsoluteIntegerTime) {
     const auto reference = GnssTime::from_week_tow(2400, 123456789);
     const ChronosClockMapper chronos(1000000000000000000LL, reference, 1000.25);
@@ -53,6 +65,9 @@ TEST(ChronosClockMapper, AffineMappingPreservesAbsoluteIntegerTime) {
     EXPECT_EQ(chronos.map_to_gpst(999999999999999996LL).difference_ns(reference), -4001);
 }
 
+/**
+ * @brief Verify rejects Invalid Scale And Unsafe Relative Range.
+ */
 TEST(ChronosClockMapper, RejectsInvalidScaleAndUnsafeRelativeRange) {
     const auto reference = GnssTime::from_gpst_ns(0);
     EXPECT_THROW(ChronosClockMapper(0, reference, 0.0), std::invalid_argument);
@@ -68,5 +83,5 @@ TEST(ChronosClockMapper, RejectsInvalidScaleAndUnsafeRelativeRange) {
     EXPECT_EQ(half.map_to_gpst(-1).gpst_ns(), -1);
 }
 
-} // namespace
-} // namespace navref
+}
+}
