@@ -1,6 +1,6 @@
 # NavRef Mathematical Reference
 
-Living theoretical reference — v0.3. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
+Living theoretical reference — v0.4. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
 
 ## 1. Notation and time
 
@@ -19,6 +19,14 @@ t=t_0+\alpha(u-u_0).
 $$
 
 $\alpha$ is seconds per tick (or nanoseconds per tick if $t$ is expressed in nanoseconds); use consistent units and round only on the final conversion. Clock offset and scale are identified from valid timing anchors, not packet arrival order. Clock resets and ambiguous counter wraps require segment boundaries.
+
+### Implemented GPST arithmetic and clock mapping (Phase 0.3)
+
+Let $W=604800\cdot10^9$ ns. For integer GPST $t$, use Euclidean division $w=\lfloor t/W\rfloor$, $u=t-wW$, with $0\le u<W$. This also defines canonical week/TOW before the GPS epoch. Absolute times and duration subtraction are checked signed int64 operations. Convert differences to seconds only after integer subtraction. Full week numbers are required; rollover disambiguation and UTC/leap-second conversion are not implemented.
+
+Chronos evaluates the affine model using a local tick difference and a double-precision scale, rounds to nearest nanosecond (ties away from zero), then adds the integer result to the integer reference epoch. Both the relative tick count and rounded duration are restricted to the exact integer range of double (magnitude at most $2^{53}$); re-anchor longer segments. This avoids absolute-epoch rounding but does not guarantee physical timing accuracy or eliminate floating multiplication error. Scale estimation, uncertainty, segment validation and unwrapping remain future work.
+
+Code: gnss_time.cpp and chronos_clock_mapper.cpp. Tests: gnss_time_test.cpp (GPS week boundary, signed range, overflow, affine mapping and rounding).
 
 For instantaneous IMU rate samples at $t_0,t_1$, interpolate at an intervening measurement time $t_m$:
 
@@ -232,6 +240,10 @@ b_r^q=b_r^{GPS}+\beta_q,\qquad \beta_{GPS}=0.
 $$
 
 If GPS is absent, explicitly choose an active reference or estimate observable per-system clocks; avoid an unobservable common clock plus unconstrained ISBs. ISBs may include inter-system receiver hardware effects after time-scale normalization. Treat clock drift and ISB drift according to data observability, not automatically identical.
+
+### Signal catalog implementation (Phase 0.3)
+
+Nominal carrier frequency is catalogued by constellation, band and tracking code. For GLONASS FDMA, $f=f_0+k\Delta f$, with the initial supported channel range $-7\le k\le6$. G1 uses $f_0=1602$ MHz and $\Delta f=0.5625$ MHz; G2 uses $1246$ MHz and $0.4375$ MHz. A missing or unsupported channel yields no wavelength; CDMA signals reject an extraneous FDMA channel. Use $\lambda=c/f$ with exact SI $c=299792458$ m/s. Code: signal_id.cpp. Tests: observations_test.cpp. Reference: [IGS RINEX 4.02 observation code tables](https://files.igs.org/pub/data/format/rinex_4.02.pdf). The catalog is intentionally partial, and decoder mappings must be verified separately.
 
 ### 7.2 Undifferenced, uncombined observation equations
 

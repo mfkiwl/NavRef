@@ -14,7 +14,12 @@ endif()
 include(CTest)
 include(cmake/dependencies.cmake)
 
-add_library(navref_core STATIC src/core/version.cpp)
+add_library(navref_core STATIC
+    src/core/version.cpp
+    src/core/gnss_time.cpp
+    src/core/chronos_clock_mapper.cpp
+    src/core/signal_id.cpp
+)
 target_compile_features(navref_core PUBLIC cxx_std_17)
 target_include_directories(navref_core PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(navref_core PRIVATE NAVREF_VERSION="${PROJECT_VERSION}")
@@ -28,7 +33,11 @@ add_executable(navref apps/navref.cpp)
 target_link_libraries(navref PRIVATE navref_core CLI11::CLI11 fmt::fmt)
 
 if(BUILD_TESTING)
-    add_executable(navref_tests tests/core/smoke_test.cpp)
+    add_executable(navref_tests
+        tests/core/smoke_test.cpp
+        tests/core/gnss_time_test.cpp
+        tests/core/observations_test.cpp
+    )
     target_link_libraries(navref_tests PRIVATE navref_core GTest::gtest_main fmt::fmt yaml-cpp::yaml-cpp)
     include(GoogleTest)
     gtest_discover_tests(navref_tests)

@@ -84,3 +84,10 @@ The signatures are conceptual, not finalized C++ APIs. Use concrete value types 
 ## Open decisions
 
 The exact F9K firmware and available timing fields must be verified using a representative log. Confirm rate versus averaged measurement semantics, initial interpolation policy, gap thresholds, body-frame definition, and covariance treatment before implementation. Initial design assumes offline processing, not a bounded-latency streaming receiver.
+
+## Phase 0.3 implementation notes
+
+- `GnssTime` is an exact signed integer GPST instant; unresolved time uses an optional. Full week/TOW uses canonical nonnegative TOW, even for pre-epoch instants. Operations reject overflow.
+- `ChronosClockMapper` implements one calibrated affine clock segment; fitting anchors, counter unwrapping and segment validity remain outside this primitive.
+- `MeasurementTime` stores time provenance and quality. `ImuSample` retains per-axis time and measurement validity. `ImuIncrement` is a separate type. Completeness alone is not synchronization; no integration is implemented.
+- Implementation and test references: `src/core/gnss_time.cpp`, `src/core/chronos_clock_mapper.cpp`, `include/navref/core/observations.hpp`, `tests/core/gnss_time_test.cpp`, `tests/core/observations_test.cpp`.

@@ -32,6 +32,15 @@ ctest --preset debug
 
 Use the `release` preset for optimized builds. The CLI currently exposes only help and version; navigation and experiment commands will be added with their implementations. Dependencies are selected by fixed release tags; exact commit hashes and license obligations should be checked before distribution.
 
+## Implemented foundations
+
+- Exact GPST integer-nanosecond time and full GPS week/TOW conversion.
+- Chronos affine clock mapping primitive (calibrated segment only).
+- Satellite/signal identities, a partial nominal-frequency catalog, and GNSS/IMU observation types.
+- Unit tests for time arithmetic, clock mapping, signal identity and observation validity.
+
+No UBX/RINEX parser, clock calibration, INS propagation or navigation solver is implemented yet.
+
 ## Data flow
 
 ```text
