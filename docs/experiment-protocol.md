@@ -1,6 +1,6 @@
 # Configuration and Experiment Protocol
 
-Status: draft v0.1 — proposed for review. All interface names and example keys are provisional until coding conventions are finalized.
+Status: accepted design v0.1. All interface names and example keys are provisional until coding conventions are finalized.
 
 ## Purpose
 
