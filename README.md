@@ -67,6 +67,7 @@ For differential positioning and RTK, base-station observations or suitable corr
 - [GNSS observation conventions](docs/gnss-conventions.md)
 - [Estimator interfaces and state management](docs/estimator-state-management.md)
 - [Configuration and experiment protocol](docs/experiment-protocol.md)
+- [Naming convention and coding style](docs/coding-conventions.md)
 - [Mathematical reference and derivations](docs/mathematical-reference.md)
 
 Design documents distinguish accepted conventions from proposals. The mathematical reference is maintained alongside algorithm implementations.
