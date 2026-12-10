@@ -1,6 +1,6 @@
 # NavRef Mathematical Reference
 
-Living theoretical reference — v0.19. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
+Living theoretical reference — v0.21. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
 
 ## 1. Notation and time
 
@@ -733,6 +733,41 @@ F(a+b)=F(b)F(a),\qquad Q(a+b)=F(b)Q(a)F(b)^T+Q(b).
 $$
 
 Thus inserting empty epochs or processing one larger time interval gives the same recovered prediction in exact arithmetic, provided no intervening discontinuity evidence or arc expiry is present. Saturated counters and a passing innovation gate do not prove uninterrupted tracking. Prediction horizon, arc horizon and NIS limits are engineering policies, not statistical guarantees. This forward-only filter consumes only current/past receiver observations, although final GIM may itself be noncausal relative to recording. Comprehensive unflagged-slip detection, robust loss models beyond scalar gating, shared receiver DCB states, cross-arc/product uncertainty and backward smoothing are deferred. The conditional covariance cannot be inserted as independent noise alongside its own source PR/CP in a navigation filter.
+
+### Native precise orbit and clock interpolation (Phase 1.5.3a)
+
+For query epoch $t$, scale node times $x_i=(t_i-t)/s$ by nominal SP3 interval $s$. For default rotated interpolation define $\tilde r_i=R_z(\omega_E(t_i-t))r_i$; use direct ECEF nodes only in the explicit comparison mode. Build Newton divided differences $d_i$ and evaluate the vector polynomial $p(x)$ with nested multiplication. For suffix $(p,p',p'')$ and factor $a=x-x_i$, prepending $d_i$ gives
+
+$$
+p_{\rm new}=d_i+ap,\quad p'_{\rm new}=p+ap',\quad p''_{\rm new}=2p'+ap''.
+$$
+
+At $x=0$, let $u=p'(0)/s$, $w=p''(0)/s^2$, and $\Omega r=\omega_E e_z\times r$. Since fixed-query-axis coordinates satisfy $\tilde r(\tau)=R_z(\omega_E(\tau-t))r(\tau)$, the native ECEF derivatives are
+
+$$
+r=p(0),\quad v=u-\Omega r,\quad
+a=w-2\Omega u+\Omega^2r.
+$$
+
+The default stencil is 11 nodes, configurable odd count 3–11, with no extrapolation. The rotation is unrelated to signal-transit Sagnac. This is a constant-rate rotation for interpolation, not a full inertial/EOP transformation. For direct ECEF mode use $v=u,a=w$. Prefer centered stencils across compatible daily files. At a nonoverlapping seam reject if a two-sided polynomial excluding the first right-side node (five valid samples before and five after) differs from that node by more than the configured threshold. This check is not a proof of datum alignment; explicit homogeneous product attestation and metadata validation are prerequisites. A valid overlap can instead support the seam check.
+
+For clock bracket $t_a\le t\le t_b$,
+
+$$
+b(t)=(1-\alpha)b_a+\alpha b_b,\quad
+\dot b(t)=(b_b-b_a)/(t_b-t_a),\quad
+\alpha=(t-t_a)/(t_b-t_a).
+$$
+
+Exact bias availability is independent of derivative availability. Test local residuals against adjacent eligible same-source slopes $d_j$:
+
+$$
+v_j=(b_b-b_a)-d_j(t_b-t_a).
+$$
+
+A same-source segment with at least one trend is rejected when no trend satisfies the residual limit; at a permitted cross-file seam both trends must satisfy it. Retain an absolute difference guard, reject clock events and within-source reference interval crossings. This is a provisional consistency screen, not an oscillator noise model or complete clock-jump detector. No implicit SP3 clock substitution. Sigma interpolation and orbit node sigma maxima are indicators, not independent calibrated covariance.
+
+These are native product values; clock relativity and bias datum compatibility remain separate. If the precise clock excludes the periodic relativistic term and the orbit reference supports it, the usual correction is $-2r^Tv/c^2$, with derivative $-2(v^Tv+r^Ta)/c^2$. No such term is applied automatically. See [SP3-d](https://files.igs.org/pub/data/format/sp3d.pdf) and [RINEX Clock 3.04](https://files.igs.org/pub/data/format/rinex_clock304.txt).
 
 ## 8. Smoothing baseline
 
