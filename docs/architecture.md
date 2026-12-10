@@ -130,10 +130,11 @@ Phase 1 includes the following ordered workstreams after the broadcast observati
 - 1.5.2b: Bias-aware dual-frequency ionosphere preprocessing and estimation.
 - 1.5.3a: Native SP3/CLK readers and interpolation.
 - 1.5.3b: Bias-SINEX OSB/DCB ingestion and clock/bias datum compatibility.
-- 1.5.3c: Common observation-model integration and explicit Precise-to-Broadcast fallback.
+- 1.5.3c1: Shared light-time and observation equations, native precise state/reference adaptation.
+- 1.5.3c2: Locked epoch-level product selection and explicit Precise-to-Broadcast fallback.
 - 1.6–1.8: WLS SPP, Doppler velocity and NAV-PVT comparison.
 
-Phase 1.5.3a implements native orbit/clock input and interpolation; 1.5.3b adds GPS Bias-SINEX and code bias resolution against an explicitly bound IF clock datum. The complete product modes are an accepted planned requirement, not an implemented capability. Generalize the current broadcast-specific geometry context to an orbit/clock provider and compatible bias provider; share one physical observation model. Provide exactly two user-facing product modes: Broadcast (LNAV-first with CNAV TGD/ISC metadata) and Precise Orbit & Clock (SP3 + CLK + compatible OSB/DCB). Precise mode may explicitly degrade to Broadcast, including all associated clock and code-bias conventions; Broadcast mode must not automatically upgrade to Precise. Do not introduce a third hybrid product mode or silently mix incompatible products. See GNSS conventions and experiment protocol.
+Phase 1.5.3a implements native orbit/clock input and interpolation; 1.5.3b adds GPS Bias-SINEX and code bias resolution against an explicitly bound IF clock datum. Phase 1.5.3c1 shares the physical geometry/observation equations between the existing broadcast API and a native precise adapter; it requires explicit compatible frame, orbit reference, clock datum and periodic relativity convention. CoM-to-signal-APC offset and offset rate are supplied by an external calibrated antenna/attitude evaluator; no ANTEX reader or satellite attitude model is implemented yet. Complete epoch-level product locking, mode selection and fallback remain Phase 1.5.3c2. Provide exactly two user-facing product modes: Broadcast (LNAV-first with CNAV TGD/ISC metadata) and Precise Orbit & Clock (SP3 + CLK + compatible OSB/DCB). Precise mode may explicitly degrade to Broadcast, including all associated clock and code-bias conventions; Broadcast mode must not automatically upgrade to Precise. Do not introduce a third hybrid product mode or silently mix incompatible products. See GNSS conventions and experiment protocol.
 
 Validation and regression tests are required throughout the phases, not only at the end.
 

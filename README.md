@@ -137,3 +137,5 @@ Design documents distinguish accepted conventions from proposals. The mathematic
 NavRef is licensed under the [BSD 3-Clause License](LICENSE).
 
 Third-party libraries and incorporated source code remain subject to their respective licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details.
+
+Phase 1.5.3c1 adds shared GPS light-time and observation equations with a precise SP3/CLK/BIA adapter, explicit clock/relativity convention and caller-supplied signal-specific antenna offset/rate. The original broadcast API remains available. Automatic ANTEX/attitude calibration, epoch-wide product locking and whole-bundle fallback, WLS SPP and trajectory output are not implemented by this workstream.
