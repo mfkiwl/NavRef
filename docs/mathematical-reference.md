@@ -1,6 +1,6 @@
 # NavRef Mathematical Reference
 
-Living theoretical reference — v0.25. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
+Living theoretical reference — v0.28. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
 
 ## 1. Notation and time
 
@@ -819,6 +819,18 @@ $$
 $$
 
 The phase Jacobian lacks the code-bias term; Doppler is the derivative of carrier phase, not of code. If precise clock drift is unavailable, hold satellite clock bias fixed for the subnanosecond evaluation and the conditional code/phase position Jacobian; this explicitly flagged approximation does not establish zero clock drift and no Doppler row is generated. No additional broadcast TGD/ISC term is used for a precise BIA bias. Unmodeled phase bias can only be part of a float ambiguity with appropriate datum management, not an integer ambiguity. The current adapter is not a complete PPP model.
+
+### Epoch product selection and local model validity (Phase 1.5.3c2)
+
+Let $\mathcal E_k$ denote eligible requested observation rows after independent health and raw/tracking QC. For a fixed mode $M$ and epoch $k$, let $a_i(M)$ indicate availability of the physical products required for row $i$. A code row requires orbit, clock bias, compatible antenna convention and code bias; a phase row requires orbit, clock bias and compatible antenna convention; Doppler requires the same geometric state and clock derivative. The current precise adapter also requires a valid clock bias for all links. Receiver state initialization and propagation corrections are outside this availability test.
+
+$$
+\mathcal A_k(M)=\{i\in\mathcal E_k\mid a_i(M)=1\}.
+$$
+
+For a fixed session mode $M$, retain the nonempty accepted set $\mathcal A_k(M)$ with per-row exclusions; an empty set yields explicit product or geometry failure. Coverage is not observability: the estimator independently checks rank/conditioning, prior covariance and innovation consistency. No fixed majority or satellite count is imposed by the product layer. Only accepted rows enter the prediction and measurement Jacobian. Product mode and datum remain fixed. A local linearization retains the exact accepted set; changing it requires an explicit new selection, not silent row deletion during iteration.
+
+For local state perturbations, retain the selected mode and the same native polynomial/clock/bias interval identities. A model boundary invalidates that local linearization rather than evaluating residuals and Jacobians under different models. Across epochs, a same-mode product discontinuity or outage must not be interpreted as motion or a physical cycle slip. The estimator may propagate its state/covariance through missing GNSS updates, subject to its prediction validity policy; an outage alone does not establish a changed datum. Separate modes must use separate estimator sessions. For a known state-coordinate transformation $x^+=g(x^-)$, the covariance transformation is $P^+=J_g P^-J_g^T$ with any additional transformation uncertainty modeled separately. Without a verified mapping, reinitialize affected clock, ambiguity and ionosphere/receiver-bias states with consistent cross-covariance handling. The selector emits conservative transition/reset notifications only; it performs no state estimation, reset or covariance transformation. Product identity is not proof of phase continuity.
 
 ## 8. Smoothing baseline
 
