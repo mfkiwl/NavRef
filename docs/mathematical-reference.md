@@ -1,6 +1,6 @@
 # NavRef Mathematical Reference
 
-Living theoretical reference — v0.13. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
+Living theoretical reference — v0.15. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
 
 ## 1. Notation and time
 
@@ -543,6 +543,109 @@ Do not apply this diagnostic as a second correction or impose an unvalidated rej
 Use independent circular-orbit closed forms, high-precision numerical evaluation of the equations (60-decimal-digit Python mpmath root solution and numerical differentiation, synthetic parameters in oracle_test.cpp), and central differences of position/clock over local time as regression tests. They test implementation and analytic derivative consistency, not orbit accuracy against external products. Ephemeris selection is satellite-level, with absolute LNAV priority, health/IOD, configurable absolute age and reported-transmission checks; see GNSS conventions. Symmetric age caps approximate nominal fit intervals; TOP-based URA prediction, CEI cutover windows, current health history, bias-aware ranking and comparison against real RINEX/precise orbits remain deferred.
 
 References: [IS-GPS-200N](https://www.gps.gov/sites/default/files/2025-07/IS-GPS-200N.pdf), Tables 20-IV and 30-II, Sections 20.3.3.3.3.1 and 30.3.4; [IS-GPS-800J](https://www.gps.gov/sites/default/files/2025-07/IS-GPS-800J.pdf), Table 3.5-2; [RINEX 4.02](https://files.igs.org/pub/data/format/rinex_4.02.pdf), Tables A9–A11.
+
+### Vacuum retarded geometry and uncombined predictions (Phase 1.5.1)
+
+The input reception epoch $t_r$ is physical GPST, not the uncorrected receiver-clock label. Antenna ECEF position and coordinate velocity are evaluated at $t_r$. Clock bias $b_r$ (m) and drift $\dot b_r$ (m/s) are separate observation variables. For this kernel $t_r$ is held fixed in state derivatives. Receiver time-tag conversion (and its Jacobian if state-dependent) belongs to the future estimator adapter. The vacuum approximation neglects atmospheric and other propagation delays in determining the physical transmit epoch; those delays enter the observation predictions separately. It is not an exact atmospheric ray-tracing solution.
+
+#### Implicit light time
+
+For $\tau=t_r-t_s$, let $R=R_z(-\omega_e\tau)$ using the GPS broadcast Earth rotation constant, and $\Omega x=\boldsymbol{\omega}_e\times x$. Define
+
+$$
+q=Rr_s(t_r-\tau),\quad w=Rv_s(t_r-\tau),\quad
+\rho=\|q-r_a\|,\quad u=(q-r_a)/\rho,\quad c\tau=\rho.
+$$
+
+Iterate $\tau\leftarrow\rho/c$ from 0.075 s (max 20 iterations, require $0<\tau<1$ s and residual $\le10^{-13}$ s). Hold the selected broadcast record fixed. Oracle is evaluated at the nearest integer-ns transmit time; linearly interpolate position/clock using the analytic derivatives over the remaining fraction of a nanosecond. The returned native satellite state retains its integer timestamp. No dependence on raw pseudorange is necessary. No extra Sagnac correction is added to $\rho$.
+
+At fixed reception time, $\partial q/\partial\tau=-w-\Omega q$. Define
+
+$$
+D=1+\frac{u^T(w+\Omega q)}c.
+$$
+
+Implicit differentiation of $c\tau=\rho$ at fixed $t_r$ gives
+
+$$
+\frac{\partial\rho}{\partial r_a}=-\frac{u^T}{D},\qquad
+\frac{\partial t_s}{\partial r_a}=\frac{u^T}{cD}.
+$$
+
+For changing reception time and antenna position, $\dot q=w-(w+\Omega q)\dot\tau$. Hence
+
+$$
+\dot\rho=\frac{u^T(w-v_a)}{D},\qquad
+\dot t_s=1-\dot\rho/c.
+$$
+
+This is the analytic derivative of the implicit vacuum geometry, rather than treating a rotated satellite coordinate velocity as the derivative of $q$ itself. The usual $u^T(w-v_a)$ is recovered when the denominator is approximated as one. The model does not require an explicit satellite acceleration to predict range rate. Reference: [ESA satellite coordinates](https://gssc.esa.int/navipedia/index.php/Satellite_Coordinates) and [Hu and Farrell, Sagnac derivation (2024)](https://doi.org/10.1007/s00190-024-01914-6).
+
+#### Observation equations and local partial derivatives
+
+Use $g_j=(f_{L1}/f_j)^2$, explicit slant L1 ionosphere $I_1$, troposphere $T$, and their derivatives with respect to reception GPST. Let $B_{P,j}$ be the satellite code bias from the previous subsection and $C_P,C_L,\dot C_L$ other optional signal-specific range terms. In this baseline these other terms may be omitted (zero); atmosphere values/rates must be supplied or deliberately set to zero. The predicted quantities in range units are
+
+$$
+\begin{aligned}
+h_P&=\rho+b_r-c\delta t_s(t_s)+T+g_jI_1+B_{P,j}+C_P,\\
+h_L&=\rho+b_r-c\delta t_s(t_s)+T-g_jI_1+\lambda_jN_j+C_L,\\
+h_{\dot L}&=\dot\rho+\dot b_r-c\delta\dot t_s(t_s)\dot t_s+
+\dot T-g_j\dot I_1+\dot C_L.
+\end{aligned}
+$$
+
+In the last equation $\delta\dot t_s$ is the satellite clock drift, and $\dot t_s=dt_s/dt_r$ is the transmit-time rate, a distinct quantity. Observed phase is $\lambda_j\varphi_j$ and observed rate is $-\lambda_jD_{\rm Hz}$. Residual is observed minus predicted. Jacobians are of $h$, as required for innovation-form estimators. With physical reception time, path inputs and selected record fixed, the common code/phase position derivative and range-rate velocity derivative are
+
+$$
+\begin{aligned}
+\frac{\partial h_P}{\partial r_a}
+=\frac{\partial h_L}{\partial r_a}
+&=-(1+\delta\dot t_s)\frac{u^T}{D},\\
+\frac{\partial h_{\dot L}}{\partial v_a}
+&=-(1+\delta\dot t_s)\frac{u^T}{D}.
+\end{aligned}
+$$
+
+The first factor follows from differentiating the transmit-time-dependent satellite clock; the second uses the chain factor $dt_s/dt_r$. Code/phase clock-bias derivative is +1, rate clock-drift derivative +1, phase ambiguity-in-cycles derivative $\lambda_j$. Code/phase instantaneous velocity derivatives are zero; rate instantaneous clock bias/ambiguity derivatives are zero at fixed physical reception time and fixed external corrections. Store row partial derivatives as column vectors in the API; adapters transpose them when assembling H. The range-rate position derivative (including satellite acceleration/clock acceleration and LOS change) is not provided; use explicit future derivation or a documented local numerical derivative, not an implicit zero. These are conditional partials, not the complete tightly coupled Jacobian. Atmosphere, clock-time mapping, antenna lever arm and state-dependent corrections need their own derivatives if used.
+
+L5 health must be Healthy independently of ISC. An absent ISC blocks only L5 code, and cannot be confused with a zero correction. No code bias enters phase or Doppler. Phase requires a resolved half-cycle, caller-managed finite ambiguity and no confirmed cycle slip; this is not an ambiguity-arc detector. The observation kernel does not estimate a state, infer measurement covariance, or perform elevation screening. Synthetic tests exercise implicit geometry, exact analytic range-rate consistency, clock/position/velocity partials and independent per-row rejection. Real-data validation remains deferred.
+
+### Planned offline ionosphere correction and estimation (Phase 1.5.2)
+
+The accepted first-order ionosphere representation remains slant L1 group delay $I_1$ in meters. For an IONEX vertical TEC value $V$ in TECU and a compatible thin-shell mapping factor $M(E)$,
+
+$$
+I_1=\frac{40.3\,10^{16}}{f_1^2}M(E)V,\qquad
+I_j=(f_1/f_j)^2I_1.
+$$
+
+For the standard spherical single-layer mapping, $M(E)=[1-(R_E\cos E/(R_E+h))^2]^{-1/2}$, where $R_E$ and $h$ follow the supported product convention. Evaluate VTEC at the ionospheric pierce point, not receiver latitude/longitude; use declared spatial/temporal interpolation and longitude periodicity. Do not assume that every IONEX product has the same shell height, mapping function, resolution or time labels. Reject unsupported conventions explicitly. A map RMS is uncertainty metadata, not guaranteed independent calibrated observation noise. Propagate mapping and interpolation uncertainty with declared assumptions and account for shared spatial/temporal errors.
+
+For simultaneous L1/L5 observations with a common nondispersive geometry/clock model, define $\gamma=f_1^2/f_5^2$, $L_j=\lambda_j\varphi_j$ and $\kappa=\gamma-1$. Then
+
+$$
+\begin{aligned}
+P_5-P_1 &=\kappa I_1 + (B_{P,5}^s-B_{P,1}^s)+d_{r,51}+\epsilon_P,\\
+L_1-L_5 &=\kappa I_1 + a_{15}+\epsilon_L,
+\end{aligned}
+$$
+
+where $d_{r,51}$ is receiver differential code bias in meters and $a_{15}$ is the arc-dependent phase offset, including ambiguities and differential phase biases. Any remaining differential nondispersive, antenna or propagation effects must be modeled or included in the error budget. With the current L1 TGD-only approximation the omitted L1 ISC is a residual bias; for precise absolute estimation use a consistent full satellite differential code bias (including L1 and L5 ISC or compatible OSB/DCB), without stacking it on an already applied correction. A standalone GF code measurement cannot distinguish absolute ionosphere from unknown receiver DCB; GF phase alone cannot determine its absolute level. A constant shift of $I_1$ can be absorbed in those offsets. Use calibrated bias, external GIM constraints, justified multi-satellite constraints or independently fixed ambiguities under compatible phase bias conventions.
+
+On a continuous arc, GF phase epoch differences constrain $\Delta I_1=\Delta(L_1-L_5)/\kappa$ up to changes of phase biases and noise. An initial estimator may use state $[I_1,\dot I_1,a_{15}]^T$, with receiver DCB modeled separately (shared across compatible signal pairs, not independently assigned per satellite). For a constant-rate model,
+
+$$
+\begin{bmatrix}I_{1,k+1}\\\dot I_{1,k+1}\end{bmatrix}
+=
+\begin{bmatrix}1&\Delta t\\0&1\end{bmatrix}
+\begin{bmatrix}I_{1,k}\\\dot I_{1,k}\end{bmatrix}+w_k.
+$$
+
+With white acceleration spectral density $q_I$, the associated discrete covariance for those two states is $q_I[[\Delta t^3/3,\Delta t^2/2],[\Delta t^2/2,\Delta t]]$ (matrix notation); tune $q_I$ against actual slant ionosphere dynamics. Use arc-constant phase offset until a slip, signal change or invalid continuity; reinitialize arc-specific offset without automatically zeroing physical ionosphere. Forward/backward estimation can use a complete arc in offline mode; propagate covariance and label the use of future measurements.
+
+For a hybrid estimator use a GIM prior $I_1=I_{1,\mathrm{GIM}}+\delta I_1$ with uncertainty or an explicit external pseudo-observation. Estimate the residual or total delay, not both as independent full corrections. For uncombined joint estimation the code/phase derivatives w.r.t. $I_1$ are $+g_j$ and $-g_j$; rate derivative w.r.t. $\dot I_1$ is $-g_j$. If a GF-derived estimate reuses raw observations, its errors correlate with them; either use a joint model, a nonredundant transformed observation vector with covariance $ARA^T$, or propagate cross-covariances. Do not use the same information twice. Delay rate includes VTEC evolution, moving pierce point and mapping-factor variation. This is a planned model/observability contract, not implemented estimator code.
+
+References: [IGS ionosphere products](https://igs.org/products), [GF STEC and DCB estimation, Remote Sensing 2020](https://doi.org/10.3390/rs12020304), [GF and geometry-based ionosphere estimation, Atmosphere 2021](https://doi.org/10.3390/atmos12060703).
 
 ## 8. Smoothing baseline
 
