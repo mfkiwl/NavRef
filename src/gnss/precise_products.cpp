@@ -507,6 +507,11 @@ PreciseStateResult PreciseProducts::evaluate(SatelliteId satellite,GnssTime time
         if(covers(clock->second,time))
             interpolate_clock(clock->second,time,policy_,compatibility_,clocks_,selected_orbit,result);
     }
+    if(result.clock) {
+        result.clock->satellite=satellite;
+        result.clock->query_time=time;
+        result.clock->datum=compatibility_.clock_datum;
+    }
     return result;
 }
 

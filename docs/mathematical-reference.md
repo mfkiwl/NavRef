@@ -1,6 +1,6 @@
 # NavRef Mathematical Reference
 
-Living theoretical reference — v0.21. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
+Living theoretical reference — v0.23. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
 
 ## 1. Notation and time
 
@@ -768,6 +768,23 @@ $$
 A same-source segment with at least one trend is rejected when no trend satisfies the residual limit; at a permitted cross-file seam both trends must satisfy it. Retain an absolute difference guard, reject clock events and within-source reference interval crossings. This is a provisional consistency screen, not an oscillator noise model or complete clock-jump detector. No implicit SP3 clock substitution. Sigma interpolation and orbit node sigma maxima are indicators, not independent calibrated covariance.
 
 These are native product values; clock relativity and bias datum compatibility remain separate. If the precise clock excludes the periodic relativistic term and the orbit reference supports it, the usual correction is $-2r^Tv/c^2$, with derivative $-2(v^Tv+r^Ta)/c^2$. No such term is applied automatically. See [SP3-d](https://files.igs.org/pub/data/format/sp3d.pdf) and [RINEX Clock 3.04](https://files.igs.org/pub/data/format/rinex_clock304.txt).
+
+### Bias-SINEX and the precise GPS clock datum (Phase 1.5.3b)
+
+Native bias sign is observation minus unbiased observation. For code, multiply ns by $c\,10^{-9}$ to obtain meters. DSB is $D_{ij}=B_i-B_j$; ISB is $B_{\mathrm{IF}}=\alpha B_i+\beta B_j$ where $\alpha=f_i^2/(f_i^2-f_j^2),\ \beta=1-\alpha$. For a finite interval the reported offset is referenced to its midpoint; for an open end use the start, for an open start use the end. A slope requires at least one defined bound. Bias is linear within its own interval.
+
+The explicit clock datum imposes $\alpha B_{r_1}+\beta B_{r_2}=0$. For absolute OSB use the target directly, checking both reference OSBs in strict mode, or allowing missing reference evidence with explicit attestation. Never suppress a known contradiction.
+
+For a relative DSB graph restrict to the component connected to reference1; require reference2 and target therein. Set $q_{r_1}=0$ and form the reduced incidence matrix $A$ with rows for $q_i-q_j$. With $w_i=1/\max(\sigma_i,\sigma_{\min})$ solve
+
+$$
+\hat q=\arg\min_q \|\operatorname{diag}(w)(Aq-d)\|_2^2,\qquad
+B_j=q_j-\alpha q_{r_1}-\beta q_{r_2}.
+$$
+
+Use column-pivoted QR with full reduced rank, not normal-matrix inversion. Canonically order edges, and solve value and slope right-hand sides with the same weights. Reference1 gauge fixing followed by recentering is equivalent to the exact IF constraint since incidence equations are invariant under a common additive shift. Redundant edges contribute to the fit, then residuals are checked over the stable interval. Connected ISBs are consistency checks, not added independent measurements; explicit reference ISB (satellite or system) must match zero datum, else reject rather than add a common clock offset. For linear residuals finite interval endpoint checks bound the interior; unbounded intervals reject nonzero residual slope (numerical tolerance $10^{-15}$ ns/s). No cross-edge or offset/slope covariance is modeled. Default floor 0.001 ns and residual limit 0.2 ns require product calibration. A zero native sigma is not infinite statistical weight.
+
+Partition each satellite's supported code bias timeline at all active-set transitions. Precompute affine result on each interval, then evaluate $B(t)=B(t_0)+\dot B(t-t_0)$ via binary search. No interpolation across records, no automatic datum alignment or TGD/ISC stacking. The returned rate is a code-bias derivative, not a carrier Doppler correction. Reference evidence is not independent verification of the external CLK. See [Bias-SINEX 1.00](https://files.igs.org/pub/data/format/sinex_bias_100.pdf).
 
 ## 8. Smoothing baseline
 
