@@ -2,6 +2,7 @@
 
 #include "navref/gnss/precise_observation_model.hpp"
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <variant>
@@ -169,7 +170,13 @@ public:
         GnssTime available_at, const EpochAntennaKinematics& antenna,
         const std::vector<EpochLinkRequest>& requests);
 
+    [[nodiscard]] std::optional<EpochProductPlan> restrict_links(const EpochProductPlan& plan,
+        const std::vector<std::size_t>& indices) const;
+
     [[nodiscard]] LockedEpochResult relinearize(const EpochProductPlan& plan,
+        const EpochAntennaKinematics& antenna) const;
+
+    [[nodiscard]] LockedEpochResult refresh_local_context(const EpochProductPlan& plan,
         const EpochAntennaKinematics& antenna) const;
 
 private:

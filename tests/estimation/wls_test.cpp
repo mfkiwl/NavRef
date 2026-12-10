@@ -1,0 +1,62 @@
+#include "navref/estimation/wls.hpp"
+
+#include <gtest/gtest.h>
+
+namespace navref::estimation {
+
+/** @brief Independent unequal variances produce the analytic weighted mean and covariance. */
+TEST(Wls, WeightedMean) {
+    Eigen::MatrixXd H=Eigen::MatrixXd::Ones(2,1);
+    Eigen::VectorXd y(2),sigma(2);
+    y<<2,7;sigma<<1,2;
+    const auto r=solve_wls(H,y,sigma);
+    ASSERT_EQ(r.status,WlsStatus::Success);
+    ASSERT_TRUE(r.increment && r.covariance);
+    EXPECT_NEAR((*r.increment)(0),3,1e-12);
+    EXPECT_NEAR((*r.covariance)(0,0),0.8,1e-12);
+}
+
+/** @brief Reject exact rank deficiency and near-singular but full-rank systems. */
+TEST(Wls, RankAndCondition) {
+    Eigen::MatrixXd H(2,2);H<<1,1,1,1;
+    Eigen::VectorXd y=Eigen::VectorXd::Ones(2);
+    EXPECT_EQ(solve_wls(H,y,y).status,WlsStatus::RankDeficient);
+    H<<1,0,0,1e-9;
+    const auto r=solve_wls(H,y,y);
+    EXPECT_EQ(r.status,WlsStatus::IllConditioned);
+    EXPECT_EQ(r.rank,2);
+    EXPECT_FALSE(r.increment || r.covariance);
+    y(0)=0;
+    EXPECT_EQ(solve_wls(H,y,y).status,WlsStatus::InvalidInput);
+}
+
+/** @brief A common sigma scaling preserves the estimate and scales covariance quadratically. */
+TEST(Wls, WeightScalingAndPermutation) {
+    Eigen::MatrixXd H(3,2);H<<1,0,0,1,1,1;
+    Eigen::VectorXd y(3),sigma(3);y<<2,4,7;sigma<<1,2,3;
+    const auto a=solve_wls(H,y,sigma);
+    const Eigen::VectorXd doubled=2*sigma;
+    const auto b=solve_wls(H,y,doubled);
+    ASSERT_TRUE(a.increment && a.covariance && b.increment && b.covariance);
+    EXPECT_TRUE(a.increment->isApprox(*b.increment,1e-12));
+    EXPECT_TRUE(b.covariance->isApprox(4* *a.covariance,1e-12));
+    ASSERT_TRUE(a.covariance_factor);
+    EXPECT_TRUE(a.covariance->isApprox(*a.covariance_factor*a.covariance_factor->transpose(),1e-12));
+    const Eigen::MatrixXd reversed=H.colwise().reverse();
+    const Eigen::VectorXd yr=y.reverse(),sr=sigma.reverse();
+    const auto c=solve_wls(reversed,yr,sr);
+    ASSERT_TRUE(c.increment && c.covariance);
+    EXPECT_TRUE(c.increment->isApprox(*a.increment,1e-12));
+    EXPECT_TRUE(c.covariance->isApprox(*a.covariance,1e-12));
+}
+
+/** @brief Underdetermined problems never emit a full state covariance. */
+TEST(Wls, UnderdeterminedSystem) {
+    Eigen::MatrixXd H(1,2);H<<1,2;
+    Eigen::VectorXd y=Eigen::VectorXd::Ones(1);
+    const auto r=solve_wls(H,y,y);
+    EXPECT_EQ(r.status,WlsStatus::RankDeficient);
+    EXPECT_FALSE(r.increment || r.covariance);
+}
+
+}

@@ -399,6 +399,10 @@ TEST(EpochProducts, LocalClockContextChange) {
     const auto x=s.relinearize(*r.plan,a);
     EXPECT_EQ(x.status,EpochProductStatus::LocalContextChanged);
     EXPECT_FALSE(x.plan);
+    const auto refresh=s.refresh_local_context(*r.plan,a);
+    ASSERT_TRUE(refresh.plan);
+    EXPECT_EQ(refresh.plan->mode(),ProductMode::Precise);
+    EXPECT_EQ(refresh.plan->transition().current_datum,r.plan->transition().current_datum);
     const auto retry=s.relinearize(*r.plan,antenna_states());
     ASSERT_TRUE(retry.plan);EXPECT_EQ(retry.plan->mode(),ProductMode::Precise);
 }
@@ -481,6 +485,28 @@ TEST(EpochProducts, ClockContinuityAcrossEpochs) {
         LinkTransitionReason::PreciseClockDiscontinuity);
     EXPECT_TRUE(second.plan->transition().requires_state_reinitialization);
 }
+
+
+/** @brief A restricted plan retains chosen contexts and rejects invalid/stale indices. */
+TEST(EpochProducts, RestrictSelectedLinks) {
+    auto s=selector(ProductMode::Precise,bundle());
+    const auto r=s.begin_epoch(at(150),at(150),antenna_states(),{code(),code(SignalId::GpsL5Q)});
+    ASSERT_TRUE(r.plan);
+    EXPECT_FALSE(s.restrict_links(*r.plan,{}));
+    EXPECT_FALSE(s.restrict_links(*r.plan,{0,0}));
+    EXPECT_FALSE(s.restrict_links(*r.plan,{1,0}));
+    EXPECT_FALSE(s.restrict_links(*r.plan,{2}));
+    const auto subset=s.restrict_links(*r.plan,{1});
+    ASSERT_TRUE(subset);
+    ASSERT_EQ(subset->links().size(),1u);
+    EXPECT_EQ(subset->links()[0].request.observation.signal,SignalId::GpsL5Q);
+    const auto locked=s.relinearize(*subset,antenna_states());
+    ASSERT_TRUE(locked.plan);
+    EXPECT_EQ(locked.plan->links().size(),1u);
+    ASSERT_TRUE(s.begin_epoch(at(151),at(151),antenna_states(),{code()}).plan);
+    EXPECT_FALSE(s.restrict_links(*r.plan,{0}));
+}
+
 
 }
 }
