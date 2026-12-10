@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <cmath>
 #include <array>
+#include <algorithm>
 #include <map>
 #include <Eigen/Cholesky>
 #include <limits>
@@ -100,6 +101,7 @@ GnssObservation observation(SignalId signal=SignalId::GpsL5Q) {
 }
 
 /** @brief Provide explicit atmosphere and remaining path terms. @return Corrections. */
+const CodeCorrectionContext kIndependent{IonosphereCorrectionSource::ExternalIndependent,"synthetic-iono","synthetic-tropo"};
 PathCorrections corrections() {return {5.0,2.4,0.004,0.001,0.3,-0.2,0.003,
     CorrectionAvailability::Applied,CorrectionAvailability::Applied,CorrectionAvailability::Applied};}
 
@@ -199,7 +201,7 @@ TEST(Spp, BroadcastPositionClockAndPartialProducts) {
     seed.broadcast->position_ecef_m+=Eigen::Vector3d(300,-200,150);
     const auto evaluate=[](const EpochProductLink& link)->std::optional<fusion::SppPathTerms> {
         if(link.request.observation.satellite.number==7) return std::nullopt;
-        return fusion::SppPathTerms{corrections(),Eigen::Vector3d::Zero()};
+        return fusion::SppPathTerms{corrections(),Eigen::Vector3d::Zero(),kIndependent};
     };
     const auto r=fusion::solve_spp_epoch(selector,t,t,seed,0,requests,evaluate,[](const EpochProductLink&){return 2.0;});
     ASSERT_EQ(r.status,fusion::SppStatus::Success);
@@ -221,7 +223,7 @@ TEST(Spp, BroadcastPositionClockAndPartialProducts) {
 TEST(Spp, RejectInsufficientCode) {
     auto s=selector(ProductMode::Precise,bundle());
     const auto evaluate=[](const EpochProductLink&)->std::optional<fusion::SppPathTerms> {
-        return fusion::SppPathTerms{corrections(),Eigen::Vector3d::Zero()};
+        return fusion::SppPathTerms{corrections(),Eigen::Vector3d::Zero(),kIndependent};
     };
     const auto r=fusion::solve_spp_epoch(s,at(150),at(150),antenna_states(),0,{code()},evaluate,[](const EpochProductLink&){return 1.0;});
     EXPECT_EQ(r.status,fusion::SppStatus::InsufficientCode);
@@ -298,7 +300,7 @@ TEST(Spp, PreciseIndependentReference) {
         const auto grad=gradients.at(link.request.observation.satellite);
         auto c=corrections();
         c.other_code_m+=grad.dot(g.link.antenna.position_ecef_m-truth);
-        return fusion::SppPathTerms{c,grad};
+        return fusion::SppPathTerms{c,grad,kIndependent};
     };
     std::size_t weight_calls=0;
     const auto noise=[&](const EpochProductLink&)->std::optional<double>{++weight_calls;return 2.0;};
@@ -313,7 +315,7 @@ TEST(Spp, PreciseIndependentReference) {
     EXPECT_NEAR(r.solution->clock_bias_m,rx_clock,1e-3);
     EXPECT_EQ(r.solution->rows.size(),6u);
     EXPECT_EQ(r.solution->distinct_satellites,6u);
-    EXPECT_EQ(weight_calls,6u);
+    EXPECT_EQ(weight_calls,12u);
     EXPECT_FALSE(r.solution->frozen_path_jacobian);
     EXPECT_EQ(r.selection->attempts[0].eligible_satellites,7u);
     EXPECT_EQ(r.selection->attempts[0].ready_satellites,6u);
@@ -330,6 +332,333 @@ TEST(Spp, PreciseIndependentReference) {
     }
     const Eigen::Matrix4d expected=4.0*(H.transpose()*H).ldlt().solve(Eigen::Matrix4d::Identity());
     EXPECT_TRUE(r.solution->covariance.isApprox(expected,1e-6));
+}
+
+/** @brief Independent static APC/CLK/OSB reference, varying additive path gradient
+ * and partial precise coverage. */
+TEST(Spp, PreciseCorrelatedMulticode) {
+    const auto truth=receiver().position_ecef_m;
+    constexpr double rx_clock=4321.0;
+    constexpr double sv_clock=2e-4;
+    constexpr double ifb_q=2.75,ifb_i=-1.0,ifb_sigma=0.4;
+    const std::array<Eigen::Vector3d,6> directions{{
+        Eigen::Vector3d(1,0,0),Eigen::Vector3d(0,1,0),Eigen::Vector3d(0,0,1),
+        Eigen::Vector3d(-1,0,0),Eigen::Vector3d(0,-1,0),Eigen::Vector3d(0,0,-1)}};
+    Sp3Data orbit{"sp3","IGS20","COD",30,{},{}, "FIT",{}};
+    ClockData clk{"clk",false,{},{}};
+    BiasSinexData bia{};
+    bia.source_id="bia";bia.agency="COD";bia.mode=BiasMode::Absolute;bia.time_system="G";
+    bia.gps_clock_reference=std::make_pair(std::string("C1W"),std::string("C2W"));
+    std::map<SatelliteId,Eigen::Vector3d> positions,gradients;
+    std::vector<EpochLinkRequest> requests;
+    for(std::size_t i=0;i<directions.size();++i) {
+        auto r=code();
+        r.observation.satellite.number=static_cast<decltype(kSat.number)>(i+1);
+        r.observation.pseudorange_m.standard_deviation=1.0;
+        r.observation.cn0_dbhz={45.0,MeasurementStatus::Valid,{}};
+        const auto sat=r.observation.satellite;
+        const Eigen::Vector3d pos=truth+directions[i]*22000000.0;
+        const Eigen::Vector3d grad=0.02*directions[(i+1)%directions.size()];
+        positions.emplace(sat,pos);gradients.emplace(sat,grad);
+        for(int j=0;j<=12;++j) {
+            orbit.satellites[sat].push_back({at(j*30),pos,false,false,false,"sp3"});
+            clk.satellites[sat].push_back({at(j*30),sv_clock,{},"clk"});
+        }
+        for(auto record:{osb("C1W",0,{},3*i+1),osb("C2W",0,{},3*i+2),osb("C1C",1.25+i*0.1,{},3*i+3)}) {
+            record.satellite=sat;
+            record.svn="G"+std::to_string(100+i);
+            bia.records.push_back(record);
+        }
+        r.observation.pseudorange_m.value=static_range(pos,truth)+rx_clock-
+            kSpeedOfLightMps*sv_clock+5.0+2.4+0.3+(1.25+i*0.1)*1e-9*kSpeedOfLightMps;
+        requests.push_back(r);
+        auto l5=r;l5.observation.signal=SignalId::GpsL5Q;
+        auto bias=osb("C5Q",3.0,{},100+i);
+        bias.satellite=sat;bias.svn="G"+std::to_string(100+i);
+        bia.records.push_back(bias);
+        const double gamma=std::pow(1575420000.0/1176450000.0,2);
+        l5.observation.pseudorange_m.value=static_range(pos,truth)+rx_clock-
+            kSpeedOfLightMps*sv_clock+gamma*5.0+2.4+0.3+3.0e-9*kSpeedOfLightMps+ifb_q;
+        requests.push_back(l5);
+        if(i==0) {
+            auto l5i=l5;l5i.observation.signal=SignalId::GpsL5I;
+            auto ib=osb("C5I",3.0,{},200+i);
+            ib.satellite=sat;ib.svn="G"+std::to_string(100+i);
+            bia.records.push_back(ib);
+            *l5i.observation.pseudorange_m.value+=ifb_i-ifb_q;
+            requests.push_back(l5i);
+        }
+    }
+    auto missing=code();missing.observation.satellite.number=30;requests.push_back(missing);
+    PreciseInterpolationPolicy ip;ip.orbit_nodes=9;ip.rotate_orbit_nodes=false;
+    auto model=binding();
+    model.periodic_relativity=PeriodicRelativity::Included;
+    const auto zero_offset=[](SatelliteId sat,SignalId sig,GnssTime t)->std::optional<SatelliteAntennaOffset>{
+        return SatelliteAntennaOffset{sat,sig,t,"IGS20","antenna",Eigen::Vector3d::Zero(),Eigen::Vector3d::Zero()};
+    };
+    PreciseProductBundle b{PreciseProducts({orbit},{clk},ip,{"test",false,datum()}),
+        PreciseBiasStore(std::move(bia),{"test-if",{"clk"},"C1W","C2W",0.2,"COD-test"}),model,zero_offset};
+    auto s=selector(ProductMode::Precise,b);
+    auto seed=antenna_states();seed.broadcast.reset();
+    seed.precise->position_ecef_m+=Eigen::Vector3d(300,-200,150);
+    const auto path=[&](const EpochProductLink& link)->std::optional<fusion::SppPathTerms> {
+        const auto& g=std::get<PreciseLinkGeometry>(link.geometry);
+        const auto grad=gradients.at(link.request.observation.satellite);
+        auto c=corrections();
+        c.other_code_m+=grad.dot(g.link.antenna.position_ecef_m-truth);
+        return fusion::SppPathTerms{c,grad,kIndependent};
+    };
+    std::size_t weight_calls=0;
+    CodeNoisePolicy noise_policy;
+    noise_policy.multipath_zenith_sigma_m=0;
+    noise_policy.precise={1.5,0};
+    noise_policy.zenith_tropo_sigma_m=0.5;
+    noise_policy.zenith_iono_l1_sigma_m=0.3;
+    noise_policy.iono_mapping=ElevationMapping::Cosecant;
+    /* This synthetic geometry includes below-horizon directions by construction.
+     * Inject a common external elevation to isolate the stochastic model math. */
+    constexpr double elevation=0.523598775598298873;
+    const auto noise=[&](const EpochProductLink& link,const CodeCorrectionContext& context){
+        ++weight_calls;
+        return evaluate_code_noise(link.request.observation,elevation,ProductMode::Precise,context,noise_policy);
+    };
+    const auto t=at(150).add_ns(73384000);
+    fusion::SppPolicy spp_policy;spp_policy.receiver_id="synthetic";
+    spp_policy.receiver_bias_calibration.emplace(SignalId::GpsL5Q,
+        fusion::SppReceiverBiasCalibration{"synthetic-q",at(0),at(360),ifb_q,ifb_sigma});
+    spp_policy.receiver_bias_calibration.emplace(SignalId::GpsL5I,
+        fusion::SppReceiverBiasCalibration{"synthetic-i",at(0),at(360),ifb_i,0.2});
+    const auto r=fusion::solve_spp_epoch_correlated(s,t,t,seed,0,requests,path,noise,spp_policy);
+    ASSERT_EQ(r.status,fusion::SppStatus::Success);
+    ASSERT_TRUE(r.solution && r.selection && r.linear_diagnostics);
+    EXPECT_EQ(r.solution->mode,ProductMode::Precise);
+    EXPECT_EQ(r.solution->frame,"IGS20");
+    EXPECT_EQ(r.solution->clock_datum,"test-if");
+    EXPECT_LT((r.solution->position_ecef_m-truth).norm(),1e-3);
+    EXPECT_NEAR(r.solution->clock_bias_m,rx_clock,1e-3);
+    EXPECT_EQ(r.solution->rows.size(),12u);
+    EXPECT_EQ(r.solution->distinct_satellites,6u);
+    EXPECT_EQ(weight_calls,26u);
+    EXPECT_FALSE(r.solution->frozen_path_jacobian);
+    EXPECT_EQ(r.selection->attempts[0].eligible_satellites,7u);
+    EXPECT_EQ(r.selection->attempts[0].ready_satellites,6u);
+    Eigen::MatrixXd H(12,4);
+    for(std::size_t i=0;i<r.solution->rows.size();++i) {
+        const auto sat=r.solution->rows[i].satellite;
+        const auto pos=positions.at(sat);
+        for(int j=0;j<3;++j) {
+            const Eigen::Vector3d dx=Eigen::Vector3d::Unit(j)*0.5;
+            H(i,j)=(static_range(pos,truth+dx)-static_range(pos,truth-dx))+
+                gradients.at(sat)(j);
+        }
+        H(i,3)=1;
+    }
+    const auto& R=r.solution->measurement_covariance_m2;
+    ASSERT_EQ(R.rows(),12);
+    const double gamma=std::pow(1575420000.0/1176450000.0,2);
+    EXPECT_NEAR(R(0,1),1.5*1.5+1.0*1.0+0.6*0.6*gamma,1e-12);
+    ASSERT_EQ(r.noise_diagnostics.size(),13u);
+    EXPECT_TRUE(r.noise_diagnostics[0].result.used_receiver_sigma);
+    EXPECT_TRUE(r.noise_diagnostics[0].result.used_cn0);
+    EXPECT_EQ(R(0,2),0.0);
+    EXPECT_NEAR(R(1,3),ifb_sigma*ifb_sigma,1e-12);
+    EXPECT_EQ(r.solution->clock_reference_signal,SignalId::GpsL1Ca);
+    EXPECT_EQ(r.solution->applied_receiver_bias_calibration.size(),1u);
+    ASSERT_EQ(r.exclusions.size(),1u);
+    EXPECT_EQ(r.exclusions[0].reason,fusion::SppExclusionReason::DuplicateFrequency);
+    ASSERT_TRUE(r.final_weight_consistent);EXPECT_TRUE(*r.final_weight_consistent);
+    const Eigen::Matrix4d expected=(H.transpose()*R.ldlt().solve(H)).ldlt().solve(Eigen::Matrix4d::Identity());
+    EXPECT_TRUE(r.solution->covariance.isApprox(expected,1e-6));
+    EXPECT_EQ(r.solution->degrees_of_freedom,8);
+
+    // The exact reference code is safe without any non-reference calibration.
+    // All L5 rows (including I/Q) must be explicitly excluded.
+    auto uncalibrated=selector(ProductMode::Precise,b);
+    const auto single=fusion::solve_spp_epoch_correlated(uncalibrated,t,t,seed,0,requests,path,noise);
+    ASSERT_EQ(single.status,fusion::SppStatus::Success);
+    ASSERT_TRUE(single.solution);
+    EXPECT_EQ(single.solution->rows.size(),6u);
+    ASSERT_EQ(single.exclusions.size(),7u);
+    for(const auto& e:single.exclusions)
+        EXPECT_EQ(e.reason,fusion::SppExclusionReason::UncalibratedReceiverBias);
+
+    // Expired calibration is equally inadmissible; I is deliberately removed.
+    auto expired_policy=spp_policy;
+    expired_policy.receiver_bias_calibration.at(SignalId::GpsL5Q).valid_until=at(100);
+    expired_policy.receiver_bias_calibration.erase(SignalId::GpsL5I);
+    auto expired=selector(ProductMode::Precise,b);
+    const auto stale=fusion::solve_spp_epoch_correlated(expired,t,t,seed,0,requests,path,noise,expired_policy);
+    ASSERT_EQ(stale.status,fusion::SppStatus::Success);
+    ASSERT_TRUE(stale.solution);EXPECT_EQ(stale.solution->rows.size(),6u);
+
+    // Same-epoch code-derived ionosphere is not admissible under independent-noise WLS.
+    auto endogenous=selector(ProductMode::Precise,b);
+    const auto bad_path=[&](const EpochProductLink& link) {
+        auto p=path(link);
+        p->correction_context.ionosphere_source=IonosphereCorrectionSource::SameEpochCodeDerived;
+        return p;
+    };
+    const auto rejected=fusion::solve_spp_epoch_correlated(endogenous,t,t,seed,0,requests,bad_path,noise,spp_policy);
+    EXPECT_EQ(rejected.status,fusion::SppStatus::InsufficientCode);
+    EXPECT_FALSE(rejected.solution);
+    ASSERT_EQ(rejected.exclusions.size(),13u);
+    for(const auto& e:rejected.exclusions)
+        EXPECT_EQ(e.reason,fusion::SppExclusionReason::UnsupportedCorrectionProvenance);
+
+    // The actual filter estimates can be shared by L1/L5 code at the same epoch.
+    const auto filtered_path=[&](const EpochProductLink& link) {
+        auto p=path(link);
+        const auto sat=link.request.observation.satellite;
+        const double g=0.02/kGpsL1L5Kappa;
+        IonosphereEstimate e{t,1,5.0,0,0,Eigen::Matrix3d::Zero(),
+            IonosphereAnchor::ExternalPrior,"synthetic-gim","synthetic-gf",g,false,2.0,
+            "synthetic",sat,SignalId::GpsL5Q};
+        e.covariance(0,0)=0.36+g*g*2.0;
+        p->correction_context=filtered_ionosphere_context(e,"synthetic-kf","synthetic-tropo");
+        return p;
+    };
+    auto filtered_selector=selector(ProductMode::Precise,b);
+    const auto filtered=fusion::solve_spp_epoch_correlated(filtered_selector,t,t,seed,0,requests,
+        filtered_path,noise,spp_policy);
+    ASSERT_EQ(filtered.status,fusion::SppStatus::Success);
+    ASSERT_TRUE(filtered.solution);
+    EXPECT_EQ(filtered.solution->rows.size(),12u);
+    EXPECT_LT((filtered.solution->position_ecef_m-truth).norm(),1e-3);
+    EXPECT_EQ(filtered.ionosphere_covariance_diagnostics.size(),6u);
+    for(const auto& d:filtered.ionosphere_covariance_diagnostics)
+        EXPECT_EQ(d.method,IonosphereCovarianceMethod::MatchedPairPropagation);
+    EXPECT_FALSE(filtered.solution->measurement_covariance_m2.isApprox(R,1e-6));
+
+    const auto initialized_path=[&](const EpochProductLink& link) {
+        auto p=filtered_path(link);
+        auto& c=*p->correction_context.filtered;
+        c.current_code_sensitivity=1/kGpsL1L5Kappa;
+        c.posterior_variance_m2=2/(kGpsL1L5Kappa*kGpsL1L5Kappa);
+        c.initialized_this_epoch=true;
+        return p;
+    };
+    auto init_selector=selector(ProductMode::Precise,b);
+    const auto init=fusion::solve_spp_epoch_correlated(init_selector,t,t,seed,0,requests,
+        initialized_path,noise,spp_policy);
+    ASSERT_EQ(init.status,fusion::SppStatus::Success);
+    ASSERT_TRUE(init.solution);
+    EXPECT_EQ(init.solution->rows.size(),6u);
+    EXPECT_LT((init.solution->position_ecef_m-truth).norm(),1e-3);
+    EXPECT_EQ(std::count_if(init.exclusions.begin(),init.exclusions.end(),[](const auto& e){
+        return e.reason==fusion::SppExclusionReason::RedundantIonosphereFreeCode;
+    }),6);
+    // Unknown provenance alone is not a hard rejection.
+    auto unknown_selector=selector(ProductMode::Precise,b);
+    const auto unknown_path=[&](const EpochProductLink& link) {
+        auto p=path(link);p->correction_context={};return p;
+    };
+    const auto unknown=fusion::solve_spp_epoch_correlated(unknown_selector,t,t,seed,0,requests,
+        unknown_path,noise,spp_policy);
+    ASSERT_EQ(unknown.status,fusion::SppStatus::Success);
+    ASSERT_TRUE(unknown.solution);
+    EXPECT_EQ(unknown.solution->rows.size(),12u);
+    EXPECT_EQ(unknown.accepted_correction_contexts[0].ionosphere_source,IonosphereCorrectionSource::Unknown);
+
+    // A masked link may re-enter ONLY at an outer boundary, and weights may change.
+    auto reweighted=selector(ProductMode::Precise,b);
+    const auto moving_noise=[&](const EpochProductLink& link,const CodeCorrectionContext& context) {
+        const auto& g=std::get<PreciseLinkGeometry>(link.geometry);
+        const bool far=(g.link.antenna.position_ecef_m-truth).norm()>100;
+        auto report=evaluate_code_noise(link.request.observation,elevation,ProductMode::Precise,context,noise_policy);
+        if(far && link.request.observation.satellite.number==6 &&
+           link.request.observation.signal==SignalId::GpsL5Q) {
+            report.status=CodeNoiseStatus::BelowElevationMask;report.terms.reset();
+        } else if(far && report.terms) report.terms->tracking_sigma_m*=2;
+        return report;
+    };
+    const auto rw=fusion::solve_spp_epoch_correlated(reweighted,t,t,seed,0,requests,path,moving_noise,spp_policy);
+    ASSERT_EQ(rw.status,fusion::SppStatus::Success);
+    ASSERT_TRUE(rw.solution && rw.final_weight_consistent);
+    EXPECT_TRUE(*rw.final_weight_consistent);
+    EXPECT_EQ(rw.outer_reweights,1u);
+    EXPECT_EQ(rw.solution->rows.size(),12u);
+    EXPECT_TRUE(rw.solution->measurement_covariance_m2.isApprox(R,1e-12));
+
+    auto frozen=selector(ProductMode::Precise,b);
+    auto frozen_policy=spp_policy;frozen_policy.max_outer_reweights=0;
+    const auto fr=fusion::solve_spp_epoch_correlated(frozen,t,t,seed,0,requests,path,moving_noise,frozen_policy);
+    ASSERT_EQ(fr.status,fusion::SppStatus::Success);
+    ASSERT_TRUE(fr.solution && fr.final_weight_consistent);
+    EXPECT_FALSE(*fr.final_weight_consistent);
+    EXPECT_EQ(fr.solution->rows.size(),11u);
+    EXPECT_EQ(fr.outer_reweights,0u);
+
+    // Nonzero deterministic perturbations: compare both state and objective to
+    // an independent finite-difference nonlinear GLS reference.
+    auto perturbed=requests;
+    for(auto& req:perturbed) {
+        const int sat=req.observation.satellite.number;
+        const double error=(sat%2?1.0:-1.0)*(0.4*sat+
+            (req.observation.signal==SignalId::GpsL1Ca?0.3:1.1));
+        if(req.observation.pseudorange_m.value) *req.observation.pseudorange_m.value+=error;
+    }
+    auto nonzero=selector(ProductMode::Precise,b);
+    const auto nz=fusion::solve_spp_epoch_correlated(nonzero,t,t,seed,0,perturbed,path,noise,spp_policy);
+    ASSERT_EQ(nz.status,fusion::SppStatus::Success);
+    ASSERT_TRUE(nz.solution);
+    const auto& rows=nz.solution->rows;
+    ASSERT_EQ(rows.size(),12u);
+    Eigen::MatrixXd Rref=Eigen::MatrixXd::Zero(12,12);
+    Eigen::VectorXd observations(12);
+    for(Eigen::Index i=0;i<12;++i) {
+        const auto& row=rows[static_cast<std::size_t>(i)];
+        const auto it=std::find_if(perturbed.begin(),perturbed.end(),[&](const auto& req){
+            return req.observation.satellite==row.satellite && req.observation.signal==row.signal;
+        });
+        ASSERT_TRUE(it!=perturbed.end() && it->observation.pseudorange_m.value);
+        observations(i)=*it->observation.pseudorange_m.value;
+        const double gi=row.signal==SignalId::GpsL1Ca?1.0:gamma;
+        for(Eigen::Index j=0;j<12;++j) {
+            const auto& other=rows[static_cast<std::size_t>(j)];
+            const double gj=other.signal==SignalId::GpsL1Ca?1.0:gamma;
+            Rref(i,j)=(i==j?1.0:0.0)+(row.satellite==other.satellite?3.25+0.36*gi*gj:0.0)+
+                (row.signal==SignalId::GpsL5Q && other.signal==SignalId::GpsL5Q?ifb_sigma*ifb_sigma:0.0);
+        }
+    }
+    EXPECT_TRUE(nz.solution->measurement_covariance_m2.isApprox(Rref,1e-12));
+    const auto predict=[&](const Eigen::Vector4d& x) {
+        Eigen::VectorXd y(12);
+        for(Eigen::Index i=0;i<12;++i) {
+            const auto& row=rows[static_cast<std::size_t>(i)];
+            const bool l1=row.signal==SignalId::GpsL1Ca;
+            const double osb_ns=l1?1.25+0.1*(row.satellite.number-1):3.0;
+            y(i)=static_range(positions.at(row.satellite),x.head<3>())+x(3)-
+                kSpeedOfLightMps*sv_clock+5.0*(l1?1.0:gamma)+2.4+0.3+
+                osb_ns*1e-9*kSpeedOfLightMps+(l1?0.0:ifb_q)+
+                gradients.at(row.satellite).dot(x.head<3>()-truth);
+        }
+        return y;
+    };
+    const auto jacobian=[&](const Eigen::Vector4d& x) {
+        Eigen::MatrixXd J(12,4);
+        for(int j=0;j<4;++j) {
+            const Eigen::Vector4d dx=0.5*Eigen::Vector4d::Unit(j);
+            J.col(j)=predict(x+dx)-predict(x-dx);
+        }
+        return J;
+    };
+    Eigen::Vector4d xref;xref<<truth,rx_clock;
+    const Eigen::LDLT<Eigen::MatrixXd> rfactor(Rref);
+    for(int i=0;i<8;++i) {
+        const Eigen::MatrixXd J=jacobian(xref);
+        const Eigen::VectorXd v=observations-predict(xref);
+        const Eigen::Matrix4d info=J.transpose()*rfactor.solve(J);
+        const Eigen::Vector4d increment=info.ldlt().solve(J.transpose()*rfactor.solve(v));
+        xref+=increment;
+    }
+    const Eigen::VectorXd vref=observations-predict(xref);
+    EXPECT_LT((nz.solution->position_ecef_m-xref.head<3>()).norm(),1e-3);
+    EXPECT_NEAR(nz.solution->clock_bias_m,xref(3),1e-3);
+    EXPECT_GT(nz.solution->weighted_residual_sum_squares,0.01);
+    EXPECT_NEAR(nz.solution->weighted_residual_sum_squares,vref.dot(rfactor.solve(vref)),1e-5);
+    const Eigen::MatrixXd Jref=jacobian(xref);
+    const Eigen::Matrix4d info=Jref.transpose()*rfactor.solve(Jref);
+    EXPECT_TRUE(nz.solution->covariance.isApprox(info.ldlt().solve(Eigen::Matrix4d::Identity()),1e-6));
 }
 
 }
