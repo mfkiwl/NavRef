@@ -1,6 +1,6 @@
 # NavRef Mathematical Reference
 
-Living theoretical reference — v0.23. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
+Living theoretical reference — v0.25. INS, manifold, GNSS and state lifecycle conventions are accepted. This document is the source of truth for equations, assumptions, signs, derivations, and mathematical explanations. Update it alongside algorithm code, including changes to approximations and validation. Engineering documents describe responsibilities and interfaces and link here rather than duplicating equations.
 
 ## 1. Notation and time
 
@@ -785,6 +785,40 @@ $$
 Use column-pivoted QR with full reduced rank, not normal-matrix inversion. Canonically order edges, and solve value and slope right-hand sides with the same weights. Reference1 gauge fixing followed by recentering is equivalent to the exact IF constraint since incidence equations are invariant under a common additive shift. Redundant edges contribute to the fit, then residuals are checked over the stable interval. Connected ISBs are consistency checks, not added independent measurements; explicit reference ISB (satellite or system) must match zero datum, else reject rather than add a common clock offset. For linear residuals finite interval endpoint checks bound the interior; unbounded intervals reject nonzero residual slope (numerical tolerance $10^{-15}$ ns/s). No cross-edge or offset/slope covariance is modeled. Default floor 0.001 ns and residual limit 0.2 ns require product calibration. A zero native sigma is not infinite statistical weight.
 
 Partition each satellite's supported code bias timeline at all active-set transitions. Precompute affine result on each interval, then evaluate $B(t)=B(t_0)+\dot B(t-t_0)$ via binary search. No interpolation across records, no automatic datum alignment or TGD/ISC stacking. The returned rate is a code-bias derivative, not a carrier Doppler correction. Reference evidence is not independent verification of the external CLK. See [Bias-SINEX 1.00](https://files.igs.org/pub/data/format/sinex_bias_100.pdf).
+
+### Common physical link and precise orbit/clock adaptation (Phase 1.5.3c1)
+
+Use the same vacuum light-time equations for both broadcast and precise data. The vacuum equation depends only on orbit/APC and receiver kinematics, not the satellite clock. Lock the exact orbit polynomial nodes during local geometry iteration; evaluate native CLK and compatible BIA only at the converged transmit epoch. A normal CLK sample boundary is not a product datum discontinuity. At an isolated clock sample or last valid segment endpoint permit numerical equality within the geometric closure tolerance but no forward extrapolation. A caller can reuse the orbit lock for local relinearization; reselecting the stencil requires recomputing the local model and Jacobian. Except for numerical equality within the closure tolerance at an integer nanosecond, the integer transmit query is the floor of the physical transmit GPST, with fractional offset $\epsilon$ in $[0,1\ {\rm ns})$. Evaluate position and clock at that integer epoch; adjust to continuous time using the respective derivatives when available. Retain the native product query identity and use the same reception rotation and implicit geometric derivatives as the broadcast model.
+
+For a precise CoM position $r$, velocity $v$ and acceleration $a$, use a calibrated signal-specific satellite antenna offset $d$ and its ECEF derivative $\dot d$ supplied externally in the same frame:
+
+$$
+r_{\rm APC}=r+d,\qquad v_{\rm APC}=v+\dot d.
+$$
+
+If the product clock excludes periodic relativity, the clock correction and its derivative are computed from the native CoM state (not the APC state),
+
+$$
+\delta t_{\rm rel}=-2r^Tv/c^2,\qquad
+\delta\dot t_{\rm rel}=-2(v^Tv+r^Ta)/c^2.
+$$
+
+Add these to native CLK bias and available drift respectively. For a product already including periodic relativity, apply neither term. A native APC orbit without its corresponding CoM state is accepted only for the exact requested signal and a clock already including periodic relativity. Explicit model/clock/antenna/frame binding is necessary; no silent zero antenna offset, automatic frame conversion or inferred clock convention. In ECEF, the omitted rotational term in the inertial velocity is orthogonal to $r$, so the dot product is unchanged under the constant Earth-rotation approximation used here.
+
+Let $B(t_s)$ be the compatible additive satellite code bias in meters and $\dot B$ its time derivative in m/s at the physical transmit time. The shared prediction uses
+
+$$
+h_P=\rho+b_r-c\delta t_s(t_s)+T+\gamma I_1+B(t_s)+C_P.
+$$
+
+With physical reception time and path corrections fixed, $dt_s/d r_a=-\nabla_{r_a}\rho/c$. Thus
+
+$$
+\nabla_{r_a}h_P=
+(1+\delta\dot t_s-\dot B/c)\nabla_{r_a}\rho.
+$$
+
+The phase Jacobian lacks the code-bias term; Doppler is the derivative of carrier phase, not of code. If precise clock drift is unavailable, hold satellite clock bias fixed for the subnanosecond evaluation and the conditional code/phase position Jacobian; this explicitly flagged approximation does not establish zero clock drift and no Doppler row is generated. No additional broadcast TGD/ISC term is used for a precise BIA bias. Unmodeled phase bias can only be part of a float ambiguity with appropriate datum management, not an integer ambiguity. The current adapter is not a complete PPP model.
 
 ## 8. Smoothing baseline
 
